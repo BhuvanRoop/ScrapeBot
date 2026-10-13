@@ -1,0 +1,146 @@
+export const UNITS = [1, 2, 3, 4, 5, 6];
+export const WEIGHT_FIELDS = ["P", "Ws", "V1", "V2", "V3", "V4", "V5", "Tv", "L"];
+const decimal = /^(?:\d+)(?:\.\d+)?(?:[Ee][+-]?\d+)?$/;
+const text = value => value == null ? "" : String(value);
+const areaValue = value => text(value).trim() === "" ? null : text(value).trim().replaceAll(",", "");
+
+export function formatTime(point) {
+  const value = point.timeValue ?? point.timeHours;
+  return value + " " + (point.timeUnit === "minutes" ? "Minutes" : "Hours");
+}
+
+export function buildTestAreas(readings) {
+  return Object.fromEntries(UNITS.map(unit => {
+    const rows = readings.filter(row => Number(row.unit) === unit);
+    return ["unit" + unit, rows.length === 1 ? areaValue(rows[0].area) : null];
+  }));
+}
+
+export function createReportForm(report) {
+  const result = structuredClone(report);
+  for (const key of [
+    "organisationName", "organisationLocation", "product", "experimentNo",
+    "analysisDate", "wrsNo", "useBefore", "analysedBy", "analysedDate",
+    "checkedBy", "checkedDate", "sheetNo", "sopNo",
+  ]) result[key] = text(result[key]);
+  result.weightsAndDilutions = Object.fromEntries(
+    WEIGHT_FIELDS.map(key => [key, text(result.weightsAndDilutions?.[key])])
+  );
+  result.standard = {
+    ...result.standard,
+    readings: result.standard.readings.map(row => ({ ...row, area: text(row.area) })),
+    averageArea: text(result.standard.averageArea),
+    rsdPercent: text(result.standard.rsdPercent),
+  };
+  result.bracketingStandards = result.bracketingStandards.map(row => ({
+    ...row, area: text(row.area), rsdPercent: text(row.rsdPercent),
+  }));
+  result.timePoints = result.timePoints.map(point => ({
+    ...point,
+    timeValue: point.timeValue ?? point.timeHours,
+    timeUnit: point.timeUnit ?? "hours",
+    readings: point.readings.map((row, index) => ({
+      ...row, area: text(row.area),
+      _mappingId: row._mappingId ?? String(row.sourceVariableId ??
+        [report.sourceVariablesId, report.batchNo, point.timeUnit ?? "hours", point.timeValue ?? point.timeHours, index].join(":")),
+    })),
+    drugDissolvedPercent: Object.fromEntries(UNITS.map(unit => [
+      "unit" + unit, text(point.drugDissolvedPercent?.["unit" + unit]),
+    ])),
+    correctionFactors: Object.fromEntries(UNITS.map(unit => [
+      "unit" + unit, text(point.correctionFactors?.["unit" + unit]),
+    ])),
+    correctedResults: {
+      units: Object.fromEntries(UNITS.map(unit => [
+        "unit" + unit, text(point.correctedResults?.units?.["unit" + unit]),
+      ])),
+      ...Object.fromEntries(["average", "minimum", "maximum", "rsdPercent"].map(key => [
+        key, text(point.correctedResults?.[key]),
+      ])),
+    },
+  }));
+  return result;
+}
+
+export function getReportProblems(report) {
+  const problems = [];
+  function checkRows(rows, label, positive = false) {
+    if (!rows.length) problems.push(label + ": no readings supplied.");
+    for (const row of rows) {
+      const area = areaValue(row.area);
+      if (!row.variable?.trim() || !Number.isSafeInteger(Number(row.inj)) || Number(row.inj) < 1 ||
+        area === null || !decimal.test(area) ||
+        (positive && !/[1-9]/.test(area.split(/[Ee]/)[0]))) {
+        problems.push(label + ": each reading needs a variable name, positive injection number and valid AREA.");
+        break;
+      }
+    }
+  }
+  if (!report.batchNo?.trim()) problems.push("Batch number is missing.");
+  if ((report.condition ?? "").includes(",")) problems.push("Separate different conditions into individual reports.");
+  checkRows(report.standard.readings, "Standard", true);
+  if (new Set(report.standard.readings.map(row => Number(row.inj))).size !== report.standard.readings.length) {
+    problems.push("Standard injection numbers must be distinct.");
+  }
+  checkRows(report.bracketingStandards, "B.Standard", true);
+  const bracketKeys = report.bracketingStandards.map(row => row.number + ":" + Number(row.inj));
+  if (new Set(bracketKeys).size !== bracketKeys.length) problems.push("B.Standard number/injection pairs must be distinct.");
+  if (!report.timePoints.length) problems.push("No dissolution time points were found.");
+  for (const point of report.timePoints) {
+    checkRows(point.readings, formatTime(point));
+    if (!Number.isFinite(Number(point.timeValue)) || Number(point.timeValue) < 0 ||
+      !["minutes", "hours"].includes(point.timeUnit)) {
+      problems.push("Each time point needs a valid duration and minutes/hours unit.");
+    }
+    if (point.readings.some(row => !UNITS.includes(Number(row.unit)))) {
+      problems.push(formatTime(point) + ": select units 1 through 6.");
+    }
+    if (new Set(point.readings.map(row => Number(row.unit))).size !== point.readings.length) {
+      problems.push(formatTime(point) + ": duplicate units; review the source readings below.");
+    }
+  }
+  return problems;
+}
+
+export function toReportPayload(form) {
+  const { issues, warnings, savedId, ...report } = structuredClone(form);
+  void issues;
+  void warnings;
+  void savedId;
+  for (const key of ["analysisDate", "useBefore", "analysedDate", "checkedDate"]) {
+    if (!report[key]) delete report[key];
+  }
+  const decimalObject = object => Object.fromEntries(
+    Object.entries(object).map(([key, value]) => [key, areaValue(value)])
+  );
+  const reading = row => {
+    const { _mappingId, ...values } = row;
+    void _mappingId;
+    return { ...values, inj: Number(row.inj), area: areaValue(row.area) };
+  };
+  report.weightsAndDilutions = decimalObject(report.weightsAndDilutions);
+  report.standard = {
+    readings: report.standard.readings.map(reading),
+    averageArea: areaValue(report.standard.averageArea),
+    rsdPercent: areaValue(report.standard.rsdPercent),
+  };
+  report.bracketingStandards = report.bracketingStandards.map(row => ({
+    ...reading(row), number: Number(row.number), rsdPercent: areaValue(row.rsdPercent),
+  })).sort((a, b) => a.number - b.number || a.inj - b.inj);
+  report.timePoints = report.timePoints.map(point => ({
+    timeValue: Number(point.timeValue),
+    timeUnit: point.timeUnit,
+    timeHours: point.timeUnit === "minutes" ? Number(point.timeValue) / 60 : Number(point.timeValue),
+    readings: point.readings.map(row => ({ ...reading(row), unit: Number(row.unit) })),
+    testAreas: buildTestAreas(point.readings),
+    drugDissolvedPercent: decimalObject(point.drugDissolvedPercent),
+    correctionFactors: decimalObject(point.correctionFactors),
+    correctedResults: {
+      units: decimalObject(point.correctedResults.units),
+      ...decimalObject(Object.fromEntries(
+        ["average", "minimum", "maximum", "rsdPercent"].map(key => [key, point.correctedResults[key]])
+      )),
+    },
+  }));
+  return report;
+}

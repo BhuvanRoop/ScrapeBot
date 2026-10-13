@@ -1,32 +1,32 @@
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { LogOut, Home } from "lucide-react";
-// import useAuth from "../../useAuth";
-// import api from "../../axios";
-// import toast from "react-hot-toast";
+import useAuth from "../../useAuth";
+import api from "../../axios";
+import toast from "react-hot-toast";
 
 const Navbar = () => {
-  // const { setAccessToken, accessToken } = useAuth();
+  const { setAccessToken, accessToken } = useAuth();
   const navigate = useNavigate();
 
-  // const handleLogout = async () => {
-  //   try {
-  //     await api.post("/logout");
-  //     setAccessToken(null);
-  //     toast.success("Logged out successfully");
-  //     navigate("/");
-  //   } catch (err) {
-  //     console.error("Logout failed", err);
-  //     toast.error("Error during logout");
-  //     setAccessToken(null);
-  //     navigate("/");
-  //   }
-  // };
+  const handleLogout = async () => {
+    try { 
+      await api.post("/logout");
+      setAccessToken(null);
+      toast.success("Logged out successfully");
+      navigate("/");
+    } catch (err) {
+      console.error("Logout failed", err);
+      toast.error("Error during logout");
+      setAccessToken(null);
+      navigate("/");
+    }
+  };
 
   return (
     <header className="navbar">
       <div className="navbar-content"style={{ display: "flex", justifyContent:"space-between", gap: 12 }}>
-        <Link to="/home" className="navbar-brand">
+        <Link to="/" className="navbar-brand">
           <img src="/logo.png" alt="Logo" className="navbar-logo" />
         </Link>
         <span className="navbar-title">Dissolution Report Management System</span>
@@ -48,10 +48,10 @@ const Navbar = () => {
               <Home size={16} />
               Home
             </Link>
-            {/* <button onClick={handleLogout} className="logout-btn">
+            <button onClick={handleLogout} className="logout-btn">
               <LogOut size={16} />
               <span>Logout</span>
-            </button> */}
+            </button>
           </nav>
         {/* )} */}
       </div>

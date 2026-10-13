@@ -1,9 +1,14 @@
 import { useState, useRef } from "react";
 import { UploadCloud, FileText, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
-import { extractPdf, saveReports } from "../api/reports.js";
 import Navbar from "../components/Navbar.jsx";
+import useAxios from "../../useAxios.js";
+import { Link, useNavigate } from "react-router-dom";
+
 const UploadPage = () => {
+
+    const api =useAxios();
+      const navigate = useNavigate();
 
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [isDragActive, setIsDragActive] = useState(false);
@@ -42,10 +47,10 @@ const UploadPage = () => {
 
       if (validFiles.length > 0) {
         const combined = [...selectedFiles, ...validFiles];
-        if (combined.length > 5) {
-          toast.error("Maximum 5 dissolution reports allowed.");
+        if (combined.length > 1) {
+          toast.error("Maximum 1 dissolution report allowed.");
         }
-        setSelectedFiles(combined.slice(0, 5));
+        setSelectedFiles(combined.slice(0, 1));
         setExtractedReports([]);
       }
     };
@@ -99,10 +104,18 @@ const UploadPage = () => {
 
     setIsSaving(true);
     try {
-      const result = await saveReports(reports);
-      toast.success(result.message || "Reports received.");
+      const result = await api.post("reports/save",{reports});
+      // toast.success(result.message || "Reports received.");
+      const _id=result.data.id;
+      
+      navigate(`/create?_id=${encodeURIComponent(_id)}`)
+
+      // console.log("RESULT : ",_id);
+      // toast.success(result.message || "Reports received.");
+
     } catch (error) {
-      toast.error(error.message);
+      console.log(error.message);
+      toast.error("Extraction Failed");
     } finally {
       setIsSaving(false);
     }
@@ -123,12 +136,22 @@ const UploadPage = () => {
       // /upload accepts a single PDF. Keep each report and its rows separate.
       for (const file of selectedFiles) {
         try {
-          // extractPdf parses response.json() and validates the variables array.
-          const data = await extractPdf(file);
+          const formData = new FormData();
+          // selectedFiles.forEach((file) => {
+           formData.append('variables', file, file.name);
+          // });
+          const response = await api.post("/uploads", formData
+            , {
+              headers: { "Content-Type": "multipart/form-data" },
+            }
+          );
+          const data = await response.data; 
+          // console.log(data);
           reports.push({ filename: file.name, variables: data.variables });
         } catch (error) {
+          console.log("eXTRACTION error : ",error.message);
           reports.push({ filename: file.name, error: error.message });
-          toast.error(`${file.name}: ${error.message}`);
+          toast.error(`Extraction Failed`);
         }
         setExtractedReports([...reports]);
       }
@@ -148,30 +171,6 @@ const UploadPage = () => {
         <div  className="app">
             <Navbar />
             <div className="fade-in">
-            {/* <div 
-                style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                padding: "10px 14px",
-                background: "var(--color-bg-secondary)",
-                borderRadius: "var(--radius-md)",
-                border: "1px solid var(--color-border)",
-                marginBottom: 20
-                }}
-            >
-                <span style={{ fontSize: 13, fontWeight: 500 }}>
-                Selected Requisition: <strong>{selectedPrNumber}</strong>
-                </span>
-                <button 
-                className="btn btn-ghost" 
-                onClick={() => setStep(1)}
-                style={{ height: "auto", padding: "4px 8px", fontSize: 12, minHeight: "auto" }}
-                >
-                Change
-                </button>
-            </div> */}
-
             <form onSubmit={handleExtractSubmit}>
                 <div 
                 onDragEnter={handleDrag}
@@ -205,7 +204,7 @@ const UploadPage = () => {
                     Drag and drop your Dissolution Summary Report PDFs here
                 </p>
                 <p style={{ fontSize: 13, color: "var(--color-text-muted)", margin: 0 }}>
-                    or click to browse your files (PDF format only, max 5 files, 5 MB per file)
+                    or click to browse your files (PDF format only, max 1 file, 5 MB per file)
                 </p>
                 </div>
 
@@ -313,7 +312,7 @@ const UploadPage = () => {
             </form>
             {extractedReports.length > 0 && (
               <section aria-label="Extraction results" aria-live="polite" style={{ marginTop: 32 }}>
-                <h2 style={{ fontSize: 20, marginBottom: 16 }}>Extraction results</h2>
+                <h2 style={{ fontSize: 20, marginBottom: 16, marginLeft: "45%" }}>Extraction results</h2>
                 {extractedReports.map((report, reportIndex) => (
                   <article className="card" key={reportIndex} style={{ marginBottom: 16, padding: 20 }}>
                     <h3 style={{ fontSize: 16, marginBottom: 12, overflowWrap: "anywhere" }}>{report.filename}</h3>
@@ -365,7 +364,7 @@ const UploadPage = () => {
                           !report.error && Array.isArray(report.variables) && report.variables.length > 0
                         )}
                     >
-                        {isSaving ? "Submitting reports..." : "Make Calculation sheet"}
+                        {isSaving ? "Creating sheet..." : "Make Calculation sheet"}
                     </button>
                     </div>
               </section>
