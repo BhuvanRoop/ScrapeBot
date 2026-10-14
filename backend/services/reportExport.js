@@ -209,10 +209,19 @@ export async function createReportsExcel(reports) {
     row=Math.max(leftTable(unitTable(report,"drugDissolvedPercent","% DRUG DISSOLVED (Dn)"),row),
       rightTable(bracketTable(report,true),row))+2;
     row=leftTable(unitTable(report,"correctionFactors","CORRECTION FACTORS"),row)+1;
-    const corrected=unitTable(report,"correctedResults","CORRECTED RESULTS",true);
+    const corrected=unitTable(report,"correctedResults","CORRECTED RESULTS",true,true);
     merged(row++,1,11,corrected.title,true);
     corrected.head.forEach((value,c)=>cell(row,c+1,value,true));row++;
-    corrected.body.forEach(values=>{values.forEach((value,c)=>cell(row,c+1,value));row++;});
+    corrected.body.forEach(values=>{
+      values.forEach((value,c)=>{
+        cell(row,c+1,value);
+        // Calculated cells need numeric underlying fractions, unlike raw AREA
+        // strings whose precision excelValue deliberately preserves.
+        if(c>=1 && value!=="" && Number.isFinite(Number(value)))sheet.getCell(row,c+1).value=Number(value);
+        if(c>=1 && c<=9)sheet.getCell(row,c+1).numFmt="0";
+        if(c===10)sheet.getCell(row,c+1).numFmt="0.00";
+      });row++;
+    });
     row++;
     for(let i=0;i<SIGNATURE_FIELDS.length;i+=2){
       for(const [j,[key,label,type]] of SIGNATURE_FIELDS.slice(i,i+2).entries()){

@@ -113,13 +113,13 @@ const standardSchema = new Schema({
       message: "Provide standard readings with distinct injection numbers.",
     },
   },
-  averageArea: decimalField({ positive: true }),
+  averageArea: decimalField({ required: true, positive: true }),
   rsdPercent: decimalField(),
 }, { _id: false });
 
 const weightsAndDilutionsSchema = new Schema(Object.fromEntries(
   ["P", "Ws", "V1", "V2", "V3", "V4", "V5", "Tv", "L"].map(
-    field => [field, decimalField({ positive: true })]
+    field => [field, decimalField({ required: true, positive: true })]
   )
 ), { _id: false });
 
@@ -127,6 +127,7 @@ const reportSchema = new Schema({
   sourceVariablesId: { type: Schema.Types.ObjectId, ref: "Variables", required: false, index: true },
   sampleNumber: { ...positiveInteger },
   batchNo: { type: String, required: true, trim: true },
+  sourceBatchNo: optionalText, // Original extracted label; batchNo is the reviewed label.
   condition: optionalText,
 
   organisationName: optionalText,
@@ -136,7 +137,7 @@ const reportSchema = new Schema({
   analysisDate: { type: Date, required: false },
   wrsNo: optionalText,
   useBefore: { type: Date, required: false },
-  weightsAndDilutions: { type: weightsAndDilutionsSchema, required: false, default: undefined },
+  weightsAndDilutions: { type: weightsAndDilutionsSchema, required: true, default: undefined },
 
   standard: { type: standardSchema, required: true },
   bracketingStandards: {
@@ -159,9 +160,9 @@ const reportSchema = new Schema({
     },
   },
 
-  analysedBy: optionalText,
+  analysedBy: { type: String, required: true, trim: true },
   analysedDate: { type: Date, required: false },
-  checkedBy: optionalText,
+  checkedBy: { type: String, required: true, trim: true },
   checkedDate: { type: Date, required: false },
   sheetNo: optionalText,
   sopNo: optionalText,

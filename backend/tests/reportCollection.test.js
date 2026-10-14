@@ -110,3 +110,35 @@ test("Excel preserves decimal AREA precision and supports distinct sheets for ea
   const values=[];workbook.worksheets[0].eachRow(row=>row.eachCell(cell=>values.push(cell.value)));
   assert.ok(values.includes("123456789012345.4500"));
 });
+
+test("existing saved reports recalculate all results for display and both downloads without writing to MongoDB",async()=>{
+  const record=fixture();
+  const point=record.timePoints[0];
+  point.drugDissolvedPercent.unit1="999";
+  point.correctionFactors.unit1="999";
+  point.correctedResults.units.unit1="999";
+  point.correctedResults.average="999";
+  record.bracketingStandards[0].rsdPercent="999";
+  mockFind([record]);
+  const list=response();await getAllReports({query:{}},list);
+  const calculated=list.body.reports[0];
+  assert.equal(calculated.timePoints[0].correctionFactors.unit1,"0.440");
+  assert.equal(calculated.timePoints[0].correctedResults.units.unit1,"39.6");
+  assert.equal(calculated.timePoints[0].correctedResults.average,"6.6");
+  assert.equal(calculated.timePoints[0].correctedResults.minimum,"0");
+  assert.equal(calculated.timePoints[0].correctedResults.maximum,"39.6");
+  assert.equal(calculated.timePoints[0].correctedResults.rsdPercent,"244.95");
+  assert.equal(calculated.bracketingStandards[0].rsdPercent,"0.16");
+  assert.equal(point.correctedResults.units.unit1,"999"); // original unchanged
+  const excel=response();await exportReportsExcel({query:{}},excel);
+  const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(excel.body);
+  const cells=[];workbook.worksheets[0].eachRow(row=>row.eachCell(cell=>cells.push(cell)));
+  assert.ok(cells.some(cell=>cell.value===0.44 && cell.numFmt==="0.000"));
+  assert.ok(cells.some(cell=>cell.value===39.6 && cell.numFmt==="0"));
+  assert.ok(cells.some(cell=>cell.value===6.6 && cell.numFmt==="0"));
+  assert.ok(cells.some(cell=>cell.value===0.16 && cell.numFmt==="0.00"));
+  assert.ok(!cells.some(cell=>cell.value===999));
+  const pdf=response();await exportReportsPdf({query:{}},pdf);
+  assert.equal(pdf.code,200);
+  assert.ok(pdf.body.includes(Buffer.from("0.440")));
+});

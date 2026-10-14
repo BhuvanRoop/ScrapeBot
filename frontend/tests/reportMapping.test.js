@@ -16,6 +16,8 @@ function reports() {
     sourceVariablesId: "1234567890abcdef12345678",
     sampleNumber: index + 1, batchNo, condition: "",
     product: "Product for " + batchNo,
+    weightsAndDilutions:{P:"96.6",Ws:"56.9",V1:"100",V2:"3",V3:"100",V4:"1",V5:"1",Tv:"900",L:"15"},
+    analysedBy:"Analyst",checkedBy:"Reviewer",
     standard: {
       readings: [{variable:"Standard Solution-1",inj:1,area:"439162"}],
       averageArea: "439618.2",

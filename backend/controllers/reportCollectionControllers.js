@@ -1,6 +1,7 @@
 import Report from "../models/report.js";
 import {buildReportFilter,dateRange,readFilters,serializeReport} from "../services/reportQuery.js";
 import {createReportsExcel,createReportsPdf} from "../services/reportExport.js";
+import {calculateReportResults} from "../../shared/dissolution.js";
 
 function failure(res,error) {
   if (error.status) return res.status(error.status).json({message:error.message});
@@ -9,7 +10,7 @@ function failure(res,error) {
 }
 async function matching(query) {
   const reports = await Report.find(buildReportFilter(query)).sort({createdAt:-1,_id:-1}).lean();
-  return reports.map(serializeReport);
+  return reports.map(report => calculateReportResults(serializeReport(report)));
 }
 export async function getAllReports(req,res) {
   try {

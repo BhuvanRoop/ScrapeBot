@@ -6,6 +6,7 @@ import { averageStandardArea, mapSavedVariables } from "../services/reportPrefil
 import { getPrefillData, createReport, deleteReport, saveExtractedVariables } from "../controllers/reportControllers.js";
 import { createReportForm, toReportPayload } from "../../frontend/src/utils/reportForm.js";
 import { moveBatchReadings, removeBatchReport } from "../../frontend/src/utils/reportMapping.js";
+import {getAllReports} from "../controllers/reportCollectionControllers.js";
 
 const sourceId = "1234567890abcdef12345678";
 const fixture = () => ({
@@ -31,19 +32,29 @@ const originals = {
   create: Variables.create,
   save: Report.prototype.save,
   findOneAndDelete: Report.findOneAndDelete,
+  find: Report.find,
 };
 afterEach(() => {
   Variables.findById = originals.findById;
   Variables.create = originals.create;
   Report.prototype.save = originals.save;
   Report.findOneAndDelete = originals.findOneAndDelete;
+  Report.find = originals.find;
 });
 const response = () => ({
   code: 200,
   status(code) { this.code = code; return this; },
   json(body) { this.body = body; return this; },
 });
-const mappedReport = index => mapSavedVariables(fixture()).reports[index];
+function completeReport(report) {
+  return {
+    ...report,
+    weightsAndDilutions:{P:"96.6",Ws:"56.9",V1:"100",V2:"3",V3:"100",V4:"1",V5:"1",Tv:"900",L:"15"},
+    standard:{...report.standard,averageArea:report.standard.averageArea??"439256.5"},
+    analysedBy:"Analyst",checkedBy:"Reviewer",
+  };
+}
+const mappedReport = index => completeReport(mapSavedVariables(fixture()).reports[index]);
 
 test("groups batches, sorts standard injections and shares B.Standard numerically without time mapping", () => {
   const result = mapSavedVariables(fixture());
@@ -77,12 +88,12 @@ test("changing batch order does not change the shared Standard Solution-1 assign
   assert.throws(() => mapSavedVariables(fixture(), "1340298,1340298,030-C-003"), /exactly once/);
 });
 
-test("schema accepts only mapped fields, including two standard readings, with all metadata/calculations absent", async () => {
+test("schema accepts mandatory calculation inputs and sign-off names without requiring other metadata", async () => {
   const document = new Report(mappedReport(0));
   await document.validate();
   assert.equal(document.product, undefined);
-  assert.equal(document.weightsAndDilutions, undefined);
-  assert.equal(document.standard.averageArea, null);
+  assert.equal(document.weightsAndDilutions.Ws.toString(), "56.9");
+  assert.equal(document.standard.averageArea.toString(), "439256.5");
   assert.equal(document.timePoints[0].drugDissolvedPercent, undefined);
   assert.equal(document.timePoints[0].testAreas.unit6, null);
   assert.equal(document.timePoints[0].testAreas.unit1.toString(), "165875.1234567890123456789012");
@@ -197,7 +208,7 @@ test("prefills every batch with the exact mean of five Standard Solution-1 readi
   const result = mapSavedVariables(source);
   assert.ok(result.reports.every(report => report.standard.averageArea === "439618.2"));
   assert.ok(result.reports.every(report => report.standard.readings.length === 5));
-  await new Report(result.reports[0]).validate();
+  await new Report(completeReport(result.reports[0])).validate();
   assert.equal(averageStandardArea([1, 2, 3, 4, 5].map(inj => ({
     inj, area: "123456789012345.4500",
   }))), "123456789012345.45");
@@ -221,7 +232,7 @@ test("maps minutes, hours, optional conditions and spaced B.Standard names", asy
   ]);
   assert.equal(report.timePoints[0].timeHours, 0.25);
   assert.equal(report.timePoints[0].testAreas.unit2, "200");
-  const document = new Report(report);
+  const document = new Report(completeReport(report));
   await document.validate();
   assert.equal(document.timePoints[0].timeValue, 15);
   assert.equal(document.timePoints[0].timeUnit, "minutes");
@@ -237,7 +248,7 @@ test("unmatched variables do not prevent saving a valid mapped report", async ()
     await this.validate(); saved = true; return this;
   };
   const res = response();
-  await createReport({body:{report:prefill.body.reports[0]}}, res);
+  await createReport({body:{report:completeReport(prefill.body.reports[0])}}, res);
   assert.equal(res.code, 201);
   assert.ok(saved);
 });
@@ -245,7 +256,7 @@ test("unmatched variables do not prevent saving a valid mapped report", async ()
 test("a reassigned batch saves both original and moved source variables in its chosen report", async () => {
   const source = fixture();
   let state = {
-    reports: mapSavedVariables(source).reports.slice(0,2).map(createReportForm),
+    reports: mapSavedVariables(source).reports.slice(0,2).map(report => createReportForm(completeReport(report))),
     unassignedReadings: [],
   };
   state = moveBatchReadings(state.reports, [], "030-A-003", "1340298");
@@ -290,6 +301,9 @@ test("report save recalculates Dn on the server and ignores a stale client perce
   payload.standard.averageArea="439618.2";
   payload.weightsAndDilutions={P:"96.6",Ws:"56.9",V1:"100",V2:"3",V3:"100",V4:"1",V5:"1",Tv:"900",L:"15"};
   payload.timePoints[0].drugDissolvedPercent={unit1:"999"};
+  payload.timePoints[0].correctionFactors={unit1:"999"};
+  payload.timePoints[0].correctedResults={units:{unit1:"999"},average:"999"};
+  payload.bracketingStandards[0].rsdPercent="999";
   Variables.findById=()=>({lean:async()=>fixture()});
   let inserted;
   Report.prototype.save=async function(){await this.validate();inserted=this.toObject();return this;};
@@ -298,4 +312,55 @@ test("report save recalculates Dn on the server and ignores a stale client perce
   assert.equal(res.code,201);
   assert.equal(inserted.timePoints[0].drugDissolvedPercent.unit1.toString(),"39.6");
   assert.equal(inserted.timePoints[0].drugDissolvedPercent.unit6,null);
+  assert.equal(inserted.timePoints[0].correctionFactors.unit1.toString(),"0.440");
+  assert.equal(inserted.timePoints[0].correctedResults.units.unit1.toString(),"39.6");
+  assert.equal(inserted.timePoints[0].correctedResults.units.unit2.toString(),"36.5");
+  assert.ok(Math.abs(Number(inserted.timePoints[0].correctedResults.average.toString())-76.1/6)<1e-12);
+  assert.equal(inserted.timePoints[0].correctedResults.units.unit6.toString(),"0");
+  assert.notEqual(inserted.bracketingStandards[0].rsdPercent?.toString(),"999");
+});
+
+test("submission rejects every missing weight, average AREA, and blank sign-off name before persistence",async()=>{
+  Variables.findById=()=>({lean:async()=>fixture()});
+  let writes=0;
+  Report.prototype.save=async function(){await this.validate();writes++;return this;};
+  const paths=[...Object.keys(mappedReport(0).weightsAndDilutions).map(key=>["weightsAndDilutions",key]),
+    ["standard","averageArea"],["analysedBy"],["checkedBy"]];
+  for(const path of paths){
+    const payload=mappedReport(0);
+    let object=payload;
+    for(const key of path.slice(0,-1))object=object[key];
+    object[path.at(-1)]=path.length===1?"   ":null;
+    const res=response();await createReport({body:{report:payload}},res);
+    assert.equal(res.code,422,path.join("."));
+    assert.ok(res.body.errors.some(error=>error.path===path.join(".")),path.join("."));
+  }
+  const missingGroup=mappedReport(0);delete missingGroup.weightsAndDilutions;
+  await assert.rejects(new Report(missingGroup).validate(),/weightsAndDilutions.*required/i);
+  for(const key of Object.keys(mappedReport(0).weightsAndDilutions)){
+    const zero=mappedReport(0);zero.weightsAndDilutions[key]="0";
+    await assert.rejects(new Report(zero).validate(),/greater than zero/);
+  }
+  assert.equal(writes,0);
+});
+
+test("edited batch number persists and is returned by the report list with the original label retained",async()=>{
+  const form=createReportForm(mappedReport(0));
+  form.batchNo="  REVIEWED-030-A-012  ";
+  const payload=toReportPayload(form);
+  assert.equal(payload.sourceBatchNo,"1340298");
+  Variables.findById=()=>({lean:async()=>fixture()});
+  let saved;
+  Report.prototype.save=async function(){await this.validate();saved=this.toObject();return this;};
+  const res=response();await createReport({body:{report:payload}},res);
+  assert.equal(res.code,201);
+  assert.equal(saved.batchNo,"REVIEWED-030-A-012");
+  assert.equal(saved.sourceBatchNo,"1340298");
+  assert.equal(res.body.batchNo,"REVIEWED-030-A-012");
+  assert.ok(saved.timePoints[0].readings[0].variable.startsWith("1340298_"));
+  Report.find=()=>({sort:()=>({lean:async()=>[saved]})});
+  const list=response();await getAllReports({query:{}},list);
+  assert.equal(list.body.reports[0].batchNo,"REVIEWED-030-A-012");
+  const forged=response();await createReport({body:{report:{...payload,sourceBatchNo:"UNRELATED"}}},forged);
+  assert.equal(forged.code,422);
 });

@@ -1,4 +1,4 @@
-import { calculateReportDn } from "../../../shared/dissolution.js";
+import { calculateReportResults } from "../../../shared/dissolution.js";
 
 export const UNITS = [1, 2, 3, 4, 5, 6];
 export const WEIGHT_FIELDS = ["P", "Ws", "V1", "V2", "V3", "V4", "V5", "Tv", "L"];
@@ -20,6 +20,7 @@ export function buildTestAreas(readings) {
 
 export function createReportForm(report) {
   const result = structuredClone(report);
+  result.sourceBatchNo = report.sourceBatchNo ?? report.batchNo;
   for (const key of [
     "organisationName", "organisationLocation", "product", "experimentNo",
     "analysisDate", "wrsNo", "useBefore", "analysedBy", "analysedDate",
@@ -66,11 +67,19 @@ export function createReportForm(report) {
 }
 
 export function recalculateForm(report) {
-  const result = calculateReportDn(report);
+  const result = calculateReportResults(report);
+  if (result.standard) result.standard.rsdPercent = text(result.standard.rsdPercent);
+  for (const bracket of result.bracketingStandards ?? []) bracket.rsdPercent = text(bracket.rsdPercent);
   for (const point of result.timePoints) {
-    point.drugDissolvedPercent = Object.fromEntries(UNITS.map(unit => [
-      "unit" + unit, text(point.drugDissolvedPercent["unit" + unit]),
+    for (const field of ["drugDissolvedPercent", "correctionFactors"]) {
+      point[field] = Object.fromEntries(UNITS.map(unit => ["unit" + unit, text(point[field]["unit" + unit])]));
+    }
+    point.correctedResults.units = Object.fromEntries(UNITS.map(unit => [
+      "unit" + unit, text(point.correctedResults.units["unit" + unit]),
     ]));
+    for (const key of ["average", "minimum", "maximum", "rsdPercent"]) {
+      point.correctedResults[key] = text(point.correctedResults[key]);
+    }
   }
   return result;
 }
@@ -90,6 +99,17 @@ export function getReportProblems(report) {
     }
   }
   if (!report.batchNo?.trim()) problems.push("Batch number is missing.");
+  function checkPositive(value, label) {
+    const cleaned = areaValue(value);
+    if (cleaned === null || !decimal.test(cleaned) || !/[1-9]/.test(cleaned.split(/[Ee]/)[0])) {
+      problems.push(label + " is required and must be a positive decimal.");
+    }
+  }
+  for (const key of WEIGHT_FIELDS) checkPositive(report.weightsAndDilutions?.[key], key);
+  checkPositive(report.standard?.averageArea, "S.A. / average standard AREA");
+  for (const [key, label] of [["analysedBy", "Analysed by"], ["checkedBy", "Checked by"]]) {
+    if (typeof report[key] !== "string" || !report[key].trim()) problems.push(label + " is required.");
+  }
   if ((report.condition ?? "").includes(",")) problems.push("Separate different conditions into individual reports.");
   checkRows(report.standard.readings, "Standard", true);
   if (new Set(report.standard.readings.map(row => Number(row.inj))).size !== report.standard.readings.length) {
@@ -120,6 +140,10 @@ export function toReportPayload(form) {
   void issues;
   void warnings;
   void savedId;
+  report.batchNo = text(report.batchNo).trim();
+  report.sourceBatchNo = text(report.sourceBatchNo || form.batchNo).trim();
+  report.analysedBy = text(report.analysedBy).trim();
+  report.checkedBy = text(report.checkedBy).trim();
   for (const key of ["analysisDate", "useBefore", "analysedDate", "checkedDate"]) {
     if (!report[key]) delete report[key];
   }

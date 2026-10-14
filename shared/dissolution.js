@@ -48,9 +48,104 @@ export function calculateDn(area, average, weights, places = 1) {
   else bottom *= 10n ** BigInt(-power);
   return decimalText((top + bottom / 2n) / bottom, places, true);
 }
-export function calculateReportDn(report) {
+function fraction(value) {
+  const parsed = decimal(value);
+  if (!parsed) return null;
+  return parsed.scale >= 0
+    ? { top: parsed.integer, bottom: 10n ** BigInt(parsed.scale) }
+    : { top: parsed.integer * 10n ** BigInt(-parsed.scale), bottom: 1n };
+}
+function add(left, right) {
+  return { top: left.top * right.bottom + right.top * left.bottom, bottom: left.bottom * right.bottom };
+}
+function rounded(value, places = 0) {
+  const top = value.top * 10n ** BigInt(places);
+  // Exact half-up rounding: fractions below .5 down, .5 and above up.
+  return decimalText((2n * top + value.bottom) / (2n * value.bottom), places, true);
+}
+function correction(dn, tv) {
+  const amount = fraction(dn), volume = fraction(tv);
+  if (!amount || !volume || volume.top <= 0n) return null;
+  return { top: amount.top * 10n * volume.bottom, bottom: amount.bottom * volume.top };
+}
+export function calculateCorrectionFactor(dn, tv) {
+  const value = correction(dn, tv);
+  return value ? rounded(value, 3) : null;
+}
+export function calculateCorrectedResult(dn, earlierDn = [], tv, places = 0) {
+  const current = fraction(dn);
+  if (!current) return null;
+  let total = { top: 0n, bottom: 1n };
+  for (const previous of earlierDn) {
+    const value = fraction(previous);
+    if (!value) return null;
+    total = add(total, value);
+  }
+  // Keep fractional values for Excel-style downstream statistics. Only the
+  // display rounds to an integer; the caller supplies the worksheet references.
+  const volume = fraction(tv);
+  const previousCorrection = !earlierDn.length ? total : volume?.top > 0n
+    ? { top: total.top * 10n * volume.bottom, bottom: total.bottom * volume.top } : null;
+  if (!previousCorrection) return null;
+  const value = rounded(add(current, previousCorrection), places);
+  return places ? value.replace(/\.?0+$/, "") : value;
+}
+export function formatCorrectedValue(value) {
+  const parsed = fraction(value);
+  return parsed ? rounded(parsed) : "";
+}
+// Excel STDEV uses the sample (n - 1) standard deviation. Center decimal
+// integers before conversion to avoid losing small differences in large AREAs.
+export function calculateRsd(values = [], places = 2) {
+  if (values.length < 2) return null;
+  const parsed = values.map(decimal);
+  if (parsed.some(value => !value)) return null;
+  const scale = Math.max(0, ...parsed.map(value => value.scale));
+  const integers = parsed.map(value => value.integer * 10n ** BigInt(scale - value.scale));
+  const sum = integers.reduce((total, value) => total + value, 0n);
+  if (sum <= 0n) return null;
+  const n = BigInt(integers.length);
+  const squared = integers.reduce((total, value) => {
+    const relative = Number((value * n - sum) * 10n ** 24n / sum) / 1e24;
+    return total + relative * relative;
+  }, 0);
+  return (Math.sqrt(squared / (integers.length - 1)) * 100).toFixed(places);
+}
+function resultStatistics(point) {
+  const values = UNIT_NUMBERS.map(unit => point.correctedResults.units["unit" + unit]);
+  // In the supplied workbook blank Dn references become zero in the corrected
+  // table. AVERAGE/MIN/MAX/STDEV include all six unrounded corrected cells.
+  if (values.some(value => value == null)) {
+    return { average: null, minimum: null, maximum: null, rsdPercent: null };
+  }
+  const fractions = values.map(fraction);
+  const sum = fractions.reduce(add, { top: 0n, bottom: 1n });
+  const average = rounded({ top: sum.top, bottom: sum.bottom * 6n }, 18).replace(/\.?0+$/, "");
+  const compare = (left, right) => left.top * right.bottom < right.top * left.bottom;
+  const minimum = fractions.reduce((min, value) => compare(value, min) ? value : min);
+  const maximum = fractions.reduce((max, value) => compare(max, value) ? value : max);
+  return {
+    average,
+    minimum: rounded(minimum, 18).replace(/\.?0+$/, ""),
+    maximum: rounded(maximum, 18).replace(/\.?0+$/, ""),
+    rsdPercent: calculateRsd(values),
+  };
+}
+function minutes(point) {
+  const value = Number(point.timeValue ?? point.timeHours);
+  return point.timeUnit === "minutes" ? value : value * 60;
+}
+export function calculateReportResults(report) {
   const result = structuredClone(report);
   if (result.standard?.readings?.length === 5) result.standard.averageArea = averageStandardArea(result.standard.readings);
+  const completeStandards = averageStandardArea(result.standard?.readings ?? []) != null;
+  const standardAreas = (result.standard?.readings ?? []).map(row => row.area);
+  if (result.standard) result.standard.rsdPercent = completeStandards ? calculateRsd(standardAreas) : null;
+  for (const bracket of result.bracketingStandards ?? []) {
+    const area = decimal(bracket.area);
+    bracket.rsdPercent = completeStandards && area?.integer > 0n
+      ? calculateRsd([...standardAreas, bracket.area]) : null;
+  }
   for (const point of result.timePoints ?? []) {
     const areas = point.readings ? Object.fromEntries(UNIT_NUMBERS.map(unit => {
       const rows = point.readings.filter(row => Number(row.unit) === unit);
@@ -59,9 +154,35 @@ export function calculateReportDn(report) {
     point.drugDissolvedPercent = Object.fromEntries(UNIT_NUMBERS.map(unit => [
       "unit" + unit, calculateDn(areas["unit" + unit], result.standard?.averageArea, result.weightsAndDilutions),
     ]));
+    point.correctionFactors = Object.fromEntries(UNIT_NUMBERS.map(unit => [
+      "unit" + unit, calculateCorrectionFactor(point.drugDissolvedPercent["unit" + unit], result.weightsAndDilutions?.Tv),
+    ]));
+  }
+  const ordered = [...(result.timePoints ?? [])].sort((a, b) => minutes(a) - minutes(b));
+  const ready = dnInputsReady(result);
+  function hasUnit(point, unit) {
+    return point.readings ? point.readings.some(row => Number(row.unit) === unit)
+      : point.testAreas?.["unit" + unit] != null && String(point.testAreas["unit" + unit]).trim() !== "";
+  }
+  function worksheetDn(point, unit) {
+    return hasUnit(point, unit) ? point.drugDissolvedPercent["unit" + unit] : "0";
+  }
+  for (const [index, point] of ordered.entries()) {
+    const earlier = ordered.slice(0, index);
+    // Match B53:D53 on sheet 030-A-012, including its second B39:D39
+    // (4-hour) reference. Duration checks also cover 240/1440-minute labels.
+    if (minutes(point) === 1440) earlier.push(...earlier.filter(previous => minutes(previous) === 240));
+    const hasResult = ready && Object.values(point.drugDissolvedPercent).some(value => value != null);
+    point.correctedResults = { units: Object.fromEntries(UNIT_NUMBERS.map(unit => [
+      "unit" + unit, hasResult ? calculateCorrectedResult(worksheetDn(point, unit),
+        earlier.map(previous => worksheetDn(previous, unit)), result.weightsAndDilutions?.Tv, 18) : null,
+    ])) };
+    Object.assign(point.correctedResults, resultStatistics(point));
   }
   return result;
 }
+// Keep existing callers compatible; the calculation now fills every result.
+export const calculateReportDn = calculateReportResults;
 export function extractionFullySubmitted(reports) {
   return reports.length > 0 && reports.every(report =>
     Boolean(report.savedId) && report.timePoints?.some(point => point.readings?.length > 0)

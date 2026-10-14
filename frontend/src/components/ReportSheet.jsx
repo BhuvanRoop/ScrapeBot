@@ -1,14 +1,14 @@
 import { useState } from "react";
 import {
   UNITS, WEIGHT_ROWS, SIGNATURE_FIELDS, RESULT_KEYS, RESULT_LABELS,
-  valueText, dateText, timeText, weightValue,
+  valueText, dateText, timeText, weightValue, formatCorrectedValue,
 } from "../../../shared/reportLayout.js";
 import {dnInputsReady} from "../../../shared/dissolution.js";
 
 export default function ReportSheet({ report, editable = false, onChange = () => {}, collapsible = false }) {
   const [expanded, setExpanded] = useState(false);
   function field(label, value, path, options = {}) {
-    const text = options.type === "date" ? dateText(value) : valueText(value);
+    const text = options.whole ? formatCorrectedValue(value) : options.type === "date" ? dateText(value) : valueText(value);
     if (!editable) return <span className="sheet-value">{text}</span>;
     return <input aria-label={label} type={options.type ?? "text"}
       value={text} inputMode={options.decimal ? "decimal" : undefined}
@@ -45,11 +45,11 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
               corrected ? point.correctedResults?.units?.["unit"+unit] : point[section]?.["unit"+unit],
               corrected ? ["timePoints",pointIndex,"correctedResults","units","unit"+unit]
                 : ["timePoints",pointIndex,section,"unit"+unit],
-              {decimal:true,readOnly:computed})}</td>;
+              {decimal:true,readOnly:computed,whole:corrected})}</td>;
           })}
           {corrected && RESULT_KEYS.map(key => <td key={key}>{field(
             title + ", " + timeText(point) + ", " + key,point.correctedResults?.[key],
-            ["timePoints",pointIndex,"correctedResults",key],{decimal:true}
+            ["timePoints",pointIndex,"correctedResults",key],{decimal:true,readOnly:computed,whole:key!=="rsdPercent"}
           )}</td>)}
         </tr>
       )}</tbody>
@@ -68,7 +68,7 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
     <div className="sheet-table-scroll"><table className="sheet-table sheet-metadata"><tbody>
       <tr><th>Product</th><td>{field("Product",report.product,["product"])}</td>
         <th>Expt.No. / AR No.</th><td>{field("Experiment number",report.experimentNo,["experimentNo"])}</td></tr>
-      <tr><th>Batch No.</th><td>{field("Batch number",report.batchNo,["batchNo"],{required:true,readOnly:true})}</td>
+      <tr><th>Batch No.</th><td>{field("Batch number",report.batchNo,["batchNo"],{required:true})}</td>
         <th>Date of analysis</th><td>{field("Analysis date",report.analysisDate,["analysisDate"],{type:"date"})}</td></tr>
       {/* <tr><th>Condition</th><td colSpan="3">{field("Condition",report.condition,["condition"],{readOnly:true})}</td></tr> */}
       <tr><th>WRS No.</th><td>{field("WRS number",report.wrsNo,["wrsNo"])}</td>
@@ -79,7 +79,7 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
       <tbody>{WEIGHT_ROWS.map((row,index) => <tr key={index}>{row.map(([key,label]) =>
         <td key={key}><label>{label}{field(label,weightValue(report,key),
           key==="averageArea"?["standard","averageArea"]:["weightsAndDilutions",key],
-          {decimal:true,readOnly:key==="averageArea" && report.standard.readings.length===5}
+          {decimal:true,required:true,readOnly:key==="averageArea" && report.standard.readings.length===5}
         )}</label></td>
       )}</tr>)}</tbody>
     </table></div>
@@ -98,8 +98,8 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
           {field("Standard AREA, injection " + reading.inj,reading.area,["standard","readings",index,"area"],
             {required:true,decimal:true})}
         </td>)}<td>{field("Standard average AREA",report.standard.averageArea,["standard","averageArea"],
-          {decimal:true,readOnly:report.standard.readings.length===5})}</td>
-          <td>{field("Standard RSD percent",report.standard.rsdPercent,["standard","rsdPercent"],{decimal:true})}</td>
+          {decimal:true,required:true,readOnly:report.standard.readings.length===5})}</td>
+          <td>{field("Standard RSD percent",report.standard.rsdPercent,["standard","rsdPercent"],{decimal:true,readOnly:true})}</td>
         </tr></tbody>
       </table></div>
       <h4 className="sheet-section-title">Observations</h4>
@@ -121,7 +121,7 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
       {editable && <p className="sheet-calculation-note">
         {dnInputsReady(report)
           ? "Dn updates automatically for each measured unit (one decimal place)."
-          : "Fill P, Ws, V1–V5, Tv, L and the average standard AREA to calculate Dn. Other fields are optional."}
+          : "Fill P, Ws, V1–V5, Tv, L and the average standard AREA to calculate Dn. These values and both sign-off names are required to save."}
       </p>}
       <div className="sheet-observations">
         {units("% DRUG DISSOLVED (Dn)","drugDissolvedPercent",false,true)}
@@ -129,14 +129,19 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
           <thead><tr><th>% RSD BKT STD</th></tr></thead>
           <tbody>{report.bracketingStandards.map((reading,index) => <tr key={index}><td>
             {field(reading.variable + ", injection " + reading.inj + ", RSD percent",reading.rsdPercent,
-              ["bracketingStandards",index,"rsdPercent"],{decimal:true})}
+              ["bracketingStandards",index,"rsdPercent"],{decimal:true,readOnly:true})}
           </td></tr>)}</tbody>
         </table></div>
       </div>
-      {units("CORRECTION FACTORS","correctionFactors")}
-      {units("CORRECTED RESULTS","correctedResults",true)}
+      {editable && <p className="sheet-calculation-note">
+        Correction factor = Dn × 10 / Tv. Corrected result = current Dn plus all earlier factors for that unit,
+        displayed as a whole number (.5 rounds up). Statistics use unrounded values across all six units;
+        unused units count as zero. The 24-hour result repeats the 4-hour factor, matching the supplied Excel sheet.
+      </p>}
+      {units("CORRECTION FACTORS","correctionFactors",false,true)}
+      {units("CORRECTED RESULTS","correctedResults",true,true)}
       <div className="sheet-signatures">{SIGNATURE_FIELDS.map(([key,label,type]) =>
-        <label key={key}>{label}{field(label,report[key],[key],{type})}</label>
+        <label key={key}>{label}{field(label,report[key],[key],{type,required:key==="analysedBy" || key==="checkedBy"})}</label>
       )}</div>
     </>}
   </div>;

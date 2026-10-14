@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  createReportForm, formatTime, getReportProblems, toReportPayload, buildTestAreas,
+  createReportForm, formatTime, getReportProblems, toReportPayload, buildTestAreas, WEIGHT_FIELDS,
 } from "../src/utils/reportForm.js";
 
 function prefill() {
@@ -24,12 +24,22 @@ function prefill() {
   };
 }
 
-test("creates controlled inputs and submits mapped data without requiring optional fields", () => {
+function completeForm() {
+  const source=prefill();
+  source.weightsAndDilutions={P:"96.6",Ws:"56.9",V1:"100",V2:"3",V3:"100",V4:"1",V5:"1",Tv:"900",L:"15"};
+  source.standard.averageArea="439618.2";
+  source.analysedBy="Analyst";source.checkedBy="Reviewer";
+  return createReportForm(source);
+}
+
+test("creates controlled inputs, requires calculation/sign-off fields and leaves other metadata optional", () => {
   const form = createReportForm(prefill());
   assert.equal(form.product, "");
   assert.equal(form.weightsAndDilutions.Ws, "");
   assert.equal(form.timePoints[0].drugDissolvedPercent.unit1, "");
-  assert.deepEqual(getReportProblems(form), []);
+  assert.ok(getReportProblems(form).some(problem=>problem.startsWith("Ws is required")));
+  assert.ok(getReportProblems(form).some(problem=>problem==="Analysed by is required."));
+  assert.deepEqual(getReportProblems(completeForm()), []);
   const payload = toReportPayload(form);
   assert.ok(!("analysisDate" in payload));
   assert.ok(!("issues" in payload));
@@ -52,7 +62,7 @@ test("area edits update the exact submitted cell, preserve decimals and keep oth
 });
 
 test("duplicate units remain ambiguous until explicitly reassigned", () => {
-  const form = createReportForm(prefill());
+  const form = completeForm();
   form.timePoints[0].readings.push({
     variable: "1340298_Initial_2hr_1 (15mg)", inj: 1, unit: 1, area: "999",
   });
@@ -81,11 +91,10 @@ test("payload keeps B.Standard numerical order without creating a time associati
   assert.ok(!("bracketingStandardArea" in payload.timePoints[0]));
 });
 
-test("unmapped-variable and missing-average warnings do not block submission", () => {
-  const form = createReportForm({
-    ...prefill(), warnings: ["Average unavailable."],
-    unmappedVariables: [{variable:"Standard solution Day-1 Benchtop"}],
-  });
+test("unmapped-variable warnings do not block submission once required values are supplied", () => {
+  const form = completeForm();
+  form.warnings=["No matching rule."];
+  form.unmappedVariables=[{variable:"Standard solution Day-1 Benchtop"}];
   assert.deepEqual(getReportProblems(form), []);
   assert.ok(!("warnings" in toReportPayload(form)));
 });
@@ -107,4 +116,29 @@ test("S.A. and Average share the prefilled standard mean", () => {
   const form = createReportForm(source);
   assert.equal(form.standard.averageArea, "439618.2");
   assert.equal(toReportPayload(form).standard.averageArea, "439618.2");
+});
+
+test("all weights and S.A. need positive decimals and sign-off names cannot be whitespace",()=>{
+  for(const key of WEIGHT_FIELDS){
+    for(const value of ["","0","-1","abc"]){
+      const form=completeForm();form.weightsAndDilutions[key]=value;
+      assert.ok(getReportProblems(form).some(problem=>problem.startsWith(key+" is required")));
+    }
+  }
+  const form=completeForm();form.standard.averageArea="";form.analysedBy="   ";form.checkedBy="";
+  const problems=getReportProblems(form);
+  assert.ok(problems.some(problem=>problem.startsWith("S.A.")));
+  assert.ok(problems.includes("Analysed by is required."));
+  assert.ok(problems.includes("Checked by is required."));
+});
+
+test("batch edits survive form recalculation and payload creation without replacing the original source label",()=>{
+  const form=completeForm();
+  form.batchNo="  CORRECTED-030-A-012  ";
+  const payload=toReportPayload(form);
+  assert.equal(payload.batchNo,"CORRECTED-030-A-012");
+  assert.equal(payload.sourceBatchNo,"1340298");
+  assert.equal(createReportForm(payload).batchNo,"CORRECTED-030-A-012");
+  assert.equal(createReportForm(payload).sourceBatchNo,"1340298");
+  assert.ok(payload.timePoints[0].readings[0].variable.startsWith("1340298_"));
 });

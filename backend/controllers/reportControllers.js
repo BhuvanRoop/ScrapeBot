@@ -1,7 +1,7 @@
 import Variables from "../models/variables.js";
 import Report from "../models/report.js";
 import { mapSavedVariables } from "../services/reportPrefill.js";
-import { calculateReportDn } from "../../shared/dissolution.js";
+import { calculateReportResults } from "../../shared/dissolution.js";
 
 const validId = value => typeof value === "string" && /^[a-f\d]{24}$/i.test(value);
 
@@ -81,13 +81,15 @@ export async function createReport(req, res) {
     const source = await Variables.findById(data.sourceVariablesId).lean();
     if (!source) return res.status(404).json({ message: "Source extracted variables not found." });
     const mapped = mapSavedVariables(source);
-    if (!mapped.reports.some(report => report.batchNo === data.batchNo)) {
-      return res.status(422).json({ message: "This batch does not belong to the source extraction." });
+    const sourceBatchNo = typeof (data.sourceBatchNo ?? data.batchNo) === "string"
+      ? (data.sourceBatchNo ?? data.batchNo).trim() : "";
+    if (!mapped.reports.some(report => report.batchNo === sourceBatchNo)) {
+      return res.status(422).json({ message: "The original batch does not belong to the source extraction." });
     }
 
     // Allow only schema fields; never accept client IDs or timestamps.
     const allowed = [
-      "sourceVariablesId", "sampleNumber", "batchNo", "condition",
+      "sourceVariablesId", "sampleNumber", "batchNo", "sourceBatchNo", "condition",
       "organisationName", "organisationLocation", "product", "experimentNo",
       "analysisDate", "wrsNo", "useBefore", "weightsAndDilutions", "standard",
       "bracketingStandards", "timePoints", "analysedBy", "analysedDate",
@@ -95,7 +97,8 @@ export async function createReport(req, res) {
     ];
     const payload = Object.fromEntries(allowed
       .filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
-    const report = new Report(calculateReportDn(payload));
+    payload.sourceBatchNo = sourceBatchNo;
+    const report = new Report(calculateReportResults(payload));
     await report.save();
     return res.status(201).json({
       message: "Calculation report saved.", id: report._id, batchNo: report.batchNo,

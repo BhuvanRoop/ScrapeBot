@@ -14,6 +14,8 @@ import {
   moveMappedReading, removeBatchReport,
 } from "../utils/reportMapping.js";
 
+const reportKey = report => report.sourceBatchNo ?? report.batchNo;
+
 function Field({ label, value, onChange, required = false, type = "text", ...props }) {
   return <input
     aria-label={label}
@@ -88,17 +90,22 @@ export default function CreateReport() {
   }, [data, requestKey, saving, deleting, navigate]);
 
   function update(index, change) {
-    const batchNo = reports[index].batchNo;
+    const key = reportKey(reports[index]);
     setData(previous => ({
       ...previous,
       reports: previous.reports.map(report =>
-        report.batchNo === batchNo ? recalculateForm(change(structuredClone(report))) : report
+        reportKey(report) === key ? recalculateForm(change(structuredClone(report))) : report
       ),
     }));
-    setSaveErrors(previous => ({ ...previous, [batchNo]: "" }));
+    setSaveErrors(previous => ({ ...previous, [key]: "" }));
   }
 
   function changeSheet(index, path, value) {
+    if (path.length === 1 && path[0] === "batchNo" && value.trim() &&
+      reports.some((report, otherIndex) => otherIndex !== index && report.batchNo.trim() === value.trim())) {
+      toast.error("That batch already has a report. Use the common mapping editor to move its readings.");
+      return;
+    }
     update(index, report => {
       let object = report;
       for (const key of path.slice(0,-1)) object = object[key];
@@ -110,37 +117,41 @@ export default function CreateReport() {
   async function handleSubmit(event, index) {
     event.preventDefault();
     const form = reports[index];
-    const batchNo = form.batchNo;
-    if (saving[batchNo] || form.savedId || deleting) return;
+    const key = reportKey(form);
+    if (saving[key] || form.savedId || deleting) return;
     const problems = getReportProblems(form);
     if (problems.length) {
-      setSaveErrors(previous => ({ ...previous, [batchNo]: problems.join(" ") }));
+      setSaveErrors(previous => ({ ...previous, [key]: problems.join(" ") }));
       return;
     }
-    setSaving(previous => ({ ...previous, [batchNo]: true }));
-    setSaveErrors(previous => ({ ...previous, [batchNo]: "" }));
+    setSaving(previous => ({ ...previous, [key]: true }));
+    setSaveErrors(previous => ({ ...previous, [key]: "" }));
     try {
       const response = await api.post("/reports", { report: toReportPayload(form) });
       setData(previous => previous.key !== requestKey ? previous : {
         ...previous,
         reports: previous.reports.map(report =>
-          report.batchNo === batchNo ? { ...report, savedId: response.data.id } : report
+          reportKey(report) === key ? { ...report, batchNo: response.data.batchNo, savedId: response.data.id } : report
         ),
       });
-      toast.success("Report saved for batch " + form.batchNo);
+      toast.success("Report saved for batch " + response.data.batchNo);
     } catch (error) {
       const body = error.response?.data;
       const message = body?.errors?.map(item => item.path + ": " + item.message).join(" ")
         || body?.message || "Unable to save this report.";
-      setSaveErrors(previous => ({ ...previous, [batchNo]: message }));
+      setSaveErrors(previous => ({ ...previous, [key]: message }));
       toast.error(message);
     } finally {
-      setSaving(previous => ({ ...previous, [batchNo]: false }));
+      setSaving(previous => ({ ...previous, [key]: false }));
     }
   }
 
   function applyMapping(change) {
     if (busy) return;
+    if (reports.some(report => !report.batchNo.trim())) {
+      toast.error("Fill each batch number before mapping readings.");
+      return;
+    }
     try {
       const next = change(reports, data.unassignedReadings ?? []);
       next.reports = next.reports.map(report => report.savedId ? report : recalculateForm(report));
@@ -165,7 +176,7 @@ export default function CreateReport() {
       " for batch " + report.batchNo + "? "  
       // " readings will remain in the common editor as unassigned. The original extraction is retained.";
     if (!window.confirm(message)) return;
-    setDeleting(report.batchNo);
+    setDeleting(reportKey(report));
     try {
       if (report.savedId) await api.delete("/reports/" + encodeURIComponent(report.savedId), {
         params: { sourceVariablesId: id },
@@ -174,7 +185,7 @@ export default function CreateReport() {
         ...previous,
         ...removeBatchReport(previous.reports, previous.unassignedReadings ?? [], report.batchNo),
       } : previous);
-      setSaveErrors(previous => ({ ...previous, [report.batchNo]: "" }));
+      setSaveErrors(previous => ({ ...previous, [reportKey(report)]: "" }));
       toast.success("Report deleted for batch " + report.batchNo);
     } catch (error) {
       toast.error(error.response?.data?.message ?? error.message ?? "Unable to delete this report.");
@@ -188,7 +199,7 @@ export default function CreateReport() {
     <main className="create-reports">
       <div className="create-reports-heading">
         <div><h1>Create calculation reports</h1>
-          <p>One sheet per batch. Extracted values are required; other fields are optional.</p>
+          <p>One sheet per batch. Extracted readings, weights and dilution details, and both sign-off names are required.</p>
         </div>
         <Link className="btn btn-secondary" to="/upload">Back to upload</Link>
       </div>
@@ -215,7 +226,8 @@ export default function CreateReport() {
 
       {reports.map((report, index) => {
         const problems = getReportProblems(report);
-        return <form className="calculation-report" key={requestKey + ":" + report.batchNo}
+        const key = reportKey(report);
+        return <form className="calculation-report" key={requestKey + ":" + key}
           aria-label={"Calculation report for " + report.batchNo}
           onSubmit={event => handleSubmit(event, index)}>
           <div className="report-batch-heading">
@@ -224,7 +236,7 @@ export default function CreateReport() {
             <button className="btn report-delete-button" type="button"
               aria-label={"Delete report for " + report.batchNo}
               disabled={busy} onClick={() => handleDelete(report)}>
-              {deleting === report.batchNo ? "Deleting..." : "Delete report"}
+              {deleting === key ? "Deleting..." : "Delete report"}
             </button>
           </div>
           {report.warnings?.length > 0 && <div className="sheet-notice" role="status">
@@ -235,14 +247,14 @@ export default function CreateReport() {
             <strong>Review before saving</strong>
             <ul>{problems.map((problem, issueIndex) => <li key={issueIndex}>{problem}</li>)}</ul>
           </div>}
-          <fieldset className="sheet-fields" disabled={Boolean(saving[report.batchNo] || report.savedId || deleting)}>
+          <fieldset className="sheet-fields" disabled={Boolean(saving[key] || report.savedId || deleting)}>
             <ReportSheet report={report} editable onChange={(path,value) => changeSheet(index,path,value)} />
           </fieldset>
-          {saveErrors[report.batchNo] && <p className="sheet-notice" role="alert">{saveErrors[report.batchNo]}</p>}
+          {saveErrors[key] && <p className="sheet-notice" role="alert">{saveErrors[key]}</p>}
           <div className="report-submit">
             <button className="btn btn-primary" type="submit"
-              disabled={Boolean(saving[report.batchNo] || report.savedId || deleting)}>
-              {saving[report.batchNo] ? "Saving…" : report.savedId ? "Report saved" : "Save report for " + report.batchNo}
+              disabled={Boolean(saving[key] || report.savedId || deleting)}>
+              {saving[key] ? "Saving…" : report.savedId ? "Report saved" : "Save report for " + report.batchNo}
             </button>
           </div>
         </form>;
@@ -255,7 +267,7 @@ export default function CreateReport() {
           <label>Move all readings from
             <select name="sourceBatch" aria-label="Source batch for bulk mapping" required disabled={busy}>
               <option value="">Select source batch</option>
-              {reports.map(report => <option key={report.batchNo} value={report.batchNo} disabled={Boolean(report.savedId)}>
+              {reports.map(report => <option key={reportKey(report)} value={report.batchNo} disabled={Boolean(report.savedId)}>
                 {report.batchNo}
               </option>)}
             </select>
@@ -263,7 +275,7 @@ export default function CreateReport() {
           <label>To batch
             <select name="targetBatch" aria-label="Target batch for bulk mapping" required disabled={busy}>
               <option value="">Select target batch</option>
-              {reports.map(report => <option key={report.batchNo} value={report.batchNo} disabled={Boolean(report.savedId)}>
+              {reports.map(report => <option key={reportKey(report)} value={report.batchNo} disabled={Boolean(report.savedId)}>
                 {report.batchNo}
               </option>)}
             </select>
@@ -284,7 +296,7 @@ export default function CreateReport() {
                 applyMapping((current, unassigned) => moveMappedReading(current, unassigned, row.id, target));
               }}>
               <option value="">Unassigned</option>
-              {reports.map(report => <option key={report.batchNo} value={report.batchNo} disabled={Boolean(report.savedId)}>
+              {reports.map(report => <option key={reportKey(report)} value={report.batchNo} disabled={Boolean(report.savedId)}>
                 {report.batchNo}
               </option>)}
             </select></td>

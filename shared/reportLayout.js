@@ -1,3 +1,5 @@
+import { formatCorrectedValue } from "./dissolution.js";
+export { formatCorrectedValue };
 export const UNITS = [1, 2, 3, 4, 5, 6];
 export const WEIGHT_ROWS = [
   [["P", "P"], ["Ws", "Ws mg"], ["V2", "V2 mL"], ["Tv", "Tv mL"], ["V5", "V5 mL"]],
@@ -22,16 +24,16 @@ export function timeText(point) {
 export function weightValue(report, key) {
   return key === "averageArea" ? report.standard?.averageArea : report.weightsAndDilutions?.[key];
 }
-export function unitTable(report, field, title, corrected = false) {
+export function unitTable(report, field, title, corrected = false, raw = false) {
   return {
     title,
     head: ["TIME", ...UNITS.map(unit => "UNIT-" + unit), ...(corrected ? RESULT_LABELS : [])],
     body: (report.timePoints ?? []).map(point => [
       timeText(point),
-      ...UNITS.map(unit => valueText(
+      ...UNITS.map(unit => (corrected && !raw ? formatCorrectedValue : valueText)(
         corrected ? point.correctedResults?.units?.["unit" + unit] : point[field]?.["unit" + unit]
       )),
-      ...(corrected ? RESULT_KEYS.map(key => valueText(point.correctedResults?.[key])) : []),
+      ...(corrected ? RESULT_KEYS.map(key => (key !== "rsdPercent" && !raw ? formatCorrectedValue : valueText)(point.correctedResults?.[key])) : []),
     ]),
   };
 }
