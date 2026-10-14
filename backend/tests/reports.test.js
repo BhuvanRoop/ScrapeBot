@@ -282,3 +282,20 @@ test("saved report deletion is limited to the requested report and extraction", 
   await deleteReport({params:{id:reportId},query:{sourceVariablesId:sourceId}},absent);
   assert.equal(absent.code,404);
 });
+
+test("report save recalculates Dn on the server and ignores a stale client percent",async()=>{
+  const payload=mappedReport(0);
+  payload.timePoints[0].readings[0].area="175936";
+  payload.timePoints[0].testAreas.unit1="175936";
+  payload.standard.averageArea="439618.2";
+  payload.weightsAndDilutions={P:"96.6",Ws:"56.9",V1:"100",V2:"3",V3:"100",V4:"1",V5:"1",Tv:"900",L:"15"};
+  payload.timePoints[0].drugDissolvedPercent={unit1:"999"};
+  Variables.findById=()=>({lean:async()=>fixture()});
+  let inserted;
+  Report.prototype.save=async function(){await this.validate();inserted=this.toObject();return this;};
+  const res=response();
+  await createReport({body:{report:payload}},res);
+  assert.equal(res.code,201);
+  assert.equal(inserted.timePoints[0].drugDissolvedPercent.unit1.toString(),"39.6");
+  assert.equal(inserted.timePoints[0].drugDissolvedPercent.unit6,null);
+});

@@ -6,6 +6,7 @@ import LoginPage from "./pages/LoginPage.jsx";
 import "./index.css";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import CreateReport from "./pages/createReport.jsx";
+import AllReports from "./pages/allReports.jsx";
 const App = () => {
 
   return (
@@ -33,6 +34,7 @@ const App = () => {
             </ProtectedRoute>
           }
         />
+        <Route path="/reports" element={<ProtectedRoute><AllReports /></ProtectedRoute>} />
       </Routes>
       
 

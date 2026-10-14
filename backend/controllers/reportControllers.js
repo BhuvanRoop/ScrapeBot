@@ -1,6 +1,7 @@
 import Variables from "../models/variables.js";
 import Report from "../models/report.js";
 import { mapSavedVariables } from "../services/reportPrefill.js";
+import { calculateReportDn } from "../../shared/dissolution.js";
 
 const validId = value => typeof value === "string" && /^[a-f\d]{24}$/i.test(value);
 
@@ -94,7 +95,7 @@ export async function createReport(req, res) {
     ];
     const payload = Object.fromEntries(allowed
       .filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
-    const report = new Report(payload);
+    const report = new Report(calculateReportDn(payload));
     await report.save();
     return res.status(201).json({
       message: "Calculation report saved.", id: report._id, batchNo: report.batchNo,

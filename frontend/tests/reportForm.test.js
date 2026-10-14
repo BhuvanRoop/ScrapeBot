@@ -46,7 +46,7 @@ test("area edits update the exact submitted cell, preserve decimals and keep oth
   const payload = toReportPayload(one);
   assert.equal(payload.timePoints[0].testAreas.unit1, "123456789012345.4500");
   assert.equal(payload.timePoints[0].readings[0].area, "123456789012345.4500");
-  assert.equal(payload.timePoints[0].drugDissolvedPercent.unit1, "0");
+  assert.equal(payload.timePoints[0].drugDissolvedPercent.unit1, null);
   assert.equal(two.timePoints[0].readings[0].area, "165875");
   assert.equal(two.bracketingStandards[0].area, "440665");
 });

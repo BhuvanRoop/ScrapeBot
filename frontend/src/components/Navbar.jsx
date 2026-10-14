@@ -1,12 +1,11 @@
-import React from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LogOut, Home } from "lucide-react";
+import { LogOut, Home, FileText } from "lucide-react";
 import useAuth from "../../useAuth";
 import api from "../../axios";
 import toast from "react-hot-toast";
 
 const Navbar = () => {
-  const { setAccessToken, accessToken } = useAuth();
+  const { setAccessToken } = useAuth();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -47,6 +46,9 @@ const Navbar = () => {
             >
               <Home size={16} />
               Home
+            </Link>
+            <Link to="/reports" className="btn btn-ghost" style={{display:"flex",alignItems:"center",gap:6,fontSize:13,padding:"6px 14px",fontWeight:600}}>
+              <FileText size={16} /> Reports
             </Link>
             <button onClick={handleLogout} className="logout-btn">
               <LogOut size={16} />

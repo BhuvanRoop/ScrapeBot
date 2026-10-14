@@ -1,3 +1,5 @@
+import { calculateReportDn } from "../../../shared/dissolution.js";
+
 export const UNITS = [1, 2, 3, 4, 5, 6];
 export const WEIGHT_FIELDS = ["P", "Ws", "V1", "V2", "V3", "V4", "V5", "Tv", "L"];
 const decimal = /^(?:\d+)(?:\.\d+)?(?:[Ee][+-]?\d+)?$/;
@@ -23,6 +25,7 @@ export function createReportForm(report) {
     "analysisDate", "wrsNo", "useBefore", "analysedBy", "analysedDate",
     "checkedBy", "checkedDate", "sheetNo", "sopNo",
   ]) result[key] = text(result[key]);
+  for (const key of ["analysisDate", "useBefore", "analysedDate", "checkedDate"]) result[key] = result[key].slice(0,10);
   result.weightsAndDilutions = Object.fromEntries(
     WEIGHT_FIELDS.map(key => [key, text(result.weightsAndDilutions?.[key])])
   );
@@ -59,6 +62,16 @@ export function createReportForm(report) {
       ])),
     },
   }));
+  return recalculateForm(result);
+}
+
+export function recalculateForm(report) {
+  const result = calculateReportDn(report);
+  for (const point of result.timePoints) {
+    point.drugDissolvedPercent = Object.fromEntries(UNITS.map(unit => [
+      "unit" + unit, text(point.drugDissolvedPercent["unit" + unit]),
+    ]));
+  }
   return result;
 }
 
@@ -103,7 +116,7 @@ export function getReportProblems(report) {
 }
 
 export function toReportPayload(form) {
-  const { issues, warnings, savedId, ...report } = structuredClone(form);
+  const { issues, warnings, savedId, ...report } = recalculateForm(form);
   void issues;
   void warnings;
   void savedId;
