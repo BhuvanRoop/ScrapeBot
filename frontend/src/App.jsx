@@ -35,7 +35,7 @@ const App = () => {
           }
         />
         <Route path="/reports" element={<ProtectedRoute><AllReports /></ProtectedRoute>} />
-        <Route path="*" element={<Navigate to="/upload" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       
 
