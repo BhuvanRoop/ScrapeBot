@@ -78,7 +78,7 @@ const LoginPage = () => {
             className="navbar-logo"
             style={{ height: "80px", marginBottom: "1rem" }}
           />
-          <h4 className="auth-header">Procurement and Payment Management System</h4>
+          <h4 className="auth-header">Dissolution Report Management System</h4>
         </div>
 
         <div className="card">
