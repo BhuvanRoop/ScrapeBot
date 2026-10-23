@@ -83,13 +83,17 @@ export async function createReport(req, res) {
     const mapped = mapSavedVariables(source);
     const sourceBatchNo = typeof (data.sourceBatchNo ?? data.batchNo) === "string"
       ? (data.sourceBatchNo ?? data.batchNo).trim() : "";
-    if (!mapped.reports.some(report => report.batchNo === sourceBatchNo)) {
-      return res.status(422).json({ message: "The original batch does not belong to the source extraction." });
+    const candidates = mapped.reports.filter(report => report.batchNo === sourceBatchNo);
+    const original = data.sourceReportKey
+      ? candidates.find(report => report.sourceReportKey === data.sourceReportKey)
+      : candidates.length === 1 ? candidates[0] : null;
+    if (!original) {
+      return res.status(422).json({ message: "Select a valid original batch, stability condition and pack from the source extraction." });
     }
 
     // Allow only schema fields; never accept client IDs or timestamps.
     const allowed = [
-      "sourceVariablesId", "sampleNumber", "batchNo", "sourceBatchNo", "condition",
+      "sourceVariablesId", "sampleNumber", "batchNo", "sourceBatchNo", "sourceReportKey", "condition", "pack",
       "organisationName", "organisationLocation", "product", "experimentNo",
       "analysisDate", "wrsNo", "useBefore", "weightsAndDilutions", "standard",
       "bracketingStandards", "timePoints", "analysedBy", "analysedDate",
@@ -98,6 +102,7 @@ export async function createReport(req, res) {
     const payload = Object.fromEntries(allowed
       .filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
     payload.sourceBatchNo = sourceBatchNo;
+    payload.sourceReportKey = original.sourceReportKey;
     const report = new Report(calculateReportResults(payload));
     await report.save();
     return res.status(201).json({

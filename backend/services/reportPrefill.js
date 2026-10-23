@@ -1,5 +1,4 @@
-const SAMPLE_PATTERN =
-  /^(?<batch>.+?)_(?:(?<condition>.+?)_)?(?<time>\d+(?:\.\d+)?)\s*(?<timeUnit>hours?|hrs?|h|minutes?|mins?|m)_(?<unit>\d+)(?:\s*\([^)]*\))?$/i;
+import {parseVariableName, sourceReportKey} from "../../shared/reportNames.js";
 const AREA_PATTERN = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?(?:[Ee][+-]?\d+)?$/;
 
 // Divide the sum by five using decimal integers, preserving AREA precision.
@@ -48,36 +47,33 @@ export function mapSavedVariables(saved, explicitOrder) {
       continue;
     }
 
-    const bracket = variable.match(/^B\.Standard[\s-]+(\d+)$/i);
-    if (bracket) {
-      bracketingStandards.push({ ...row, number: Number(bracket[1]), rsdPercent: null });
+    const parsed = parseVariableName(variable);
+    if (parsed?.kind === "bracket") {
+      bracketingStandards.push({ ...row, number: parsed.number, rsdPercent: null });
       continue;
     }
-    const standard = variable.match(/^Standard\s+solution[\s-]+(\d+)$/i);
-    if (standard) {
-      if (Number(standard[1]) === 1) standardReadings.push(row);
+    if (parsed?.kind === "standard") {
+      if (parsed.number === 1) standardReadings.push(row);
       else unmappedVariables.push({
         ...row, sourceIndex, reason: "Only Standard Solution-1 is used for calculation reports.",
       });
       continue;
     }
-    const match = variable.match(SAMPLE_PATTERN);
-    if (!match) {
-      unmappedVariables.push({ ...row, sourceIndex, reason: "No matching naming rule." });
+    if (parsed?.kind !== "dissolution") {
+      unmappedVariables.push({ ...row, sourceIndex, reason: parsed?.kind === "assay"
+        ? "Assay reading retained in extracted data; it has no dissolution time point."
+        : parsed?.kind === "blank" ? "Blank/diluent/media reading is not mapped to a dissolution unit."
+          : "No matching naming rule." });
       continue;
     }
-    const batchNo = match.groups.batch.trim();
-    const condition = (match.groups.condition ?? "").trim();
-    const timeValue = Number(match.groups.time);
-    const timeUnit = /^m/i.test(match.groups.timeUnit) ? "minutes" : "hours";
-    const unit = Number(match.groups.unit);
+    const {batchNo,condition,pack,timeValue,timeUnit,unit} = parsed;
     if (!Number.isFinite(timeValue) || unit < 1 || unit > 6) {
       unmappedVariables.push({ ...row, sourceIndex, reason: "Unsupported time or unit." });
       continue;
     }
-    if (!batches.has(batchNo)) batches.set(batchNo, { conditions: new Set(), points: new Map() });
-    const batch = batches.get(batchNo);
-    if (condition) batch.conditions.add(condition);
+    const group = sourceReportKey(parsed);
+    if (!batches.has(group)) batches.set(group, {batchNo,condition,pack,sourceReportKey:group,points:new Map()});
+    const batch = batches.get(group);
     const key = timeUnit + ":" + timeValue;
     if (!batch.points.has(key)) batch.points.set(key, {
       timeValue, timeUnit,
@@ -93,19 +89,24 @@ export function mapSavedVariables(saved, explicitOrder) {
       throw Object.assign(new Error("sampleOrder must be a comma-separated batch list."), { status: 400 });
     }
     const order = explicitOrder.split(",").map(value => value.trim());
-    if (order.length !== batches.size || new Set(order).size !== order.length ||
-      order.some(batch => !batches.has(batch))) {
+    const resolved = order.map(key => {
+      if (batches.has(key)) return key;
+      const matches = [...batches.values()].filter(batch=>batch.batchNo === key);
+      return matches.length === 1 ? matches[0].sourceReportKey : null;
+    });
+    if (resolved.length !== batches.size || new Set(resolved).size !== resolved.length || resolved.some(key=>!key)) {
       throw Object.assign(new Error("sampleOrder must list every detected batch exactly once."), { status: 400 });
     }
-    sampleOrder = order; // Presentation order only; standards are always shared.
+    sampleOrder = resolved; // Presentation order only; standards are always shared.
   }
 
   bracketingStandards.sort((a, b) => a.number - b.number || a.inj - b.inj);
   standardReadings.sort((a, b) => a.inj - b.inj);
   const averageArea = averageStandardArea(standardReadings);
 
-  const reports = sampleOrder.map((batchNo, index) => {
-    const batch = batches.get(batchNo);
+  const reports = sampleOrder.map((group, index) => {
+    const batch = batches.get(group);
+    const {batchNo,condition,pack} = batch;
     const issues = [];
     const warnings = [];
     if (!standardReadings.length) issues.push("Standard Solution-1 is missing. Supply its readings before saving.");
@@ -116,7 +117,6 @@ export function mapSavedVariables(saved, explicitOrder) {
       "S.A./Average was left blank: five valid Standard Solution-1 readings, injections 1-5, are needed."
     );
     if (!bracketingStandards.length) issues.push("No B.Standard readings were found.");
-    if (batch.conditions.size > 1) issues.push("Multiple conditions share this batch number. Review these readings before saving.");
 
     const timePoints = [...batch.points.values()]
       .sort((a, b) => a.timeHours - b.timeHours)
@@ -134,8 +134,7 @@ export function mapSavedVariables(saved, explicitOrder) {
       });
     return {
       sourceVariablesId: String(saved._id),
-      sampleNumber: index + 1, batchNo,
-      condition: [...batch.conditions].join(", "),
+      sampleNumber: index + 1, batchNo, sourceReportKey:group, condition, pack,
       standard: { readings: structuredClone(standardReadings), averageArea, rsdPercent: null },
       bracketingStandards: structuredClone(bracketingStandards),
       timePoints, issues, warnings,
@@ -144,7 +143,8 @@ export function mapSavedVariables(saved, explicitOrder) {
 
   return {
     extractedVariablesId: String(saved._id), filename: saved.filename,
-    sampleCount: reports.length, sampleOrder,
+    sampleCount: reports.length, sampleOrder:reports.map(report=>
+      reports.filter(other=>other.batchNo===report.batchNo).length===1 ? report.batchNo : report.sourceReportKey),
     availableStandards: [{ sampleNumber: 1, readings: structuredClone(standardReadings) }],
     reports, unmappedVariables,
   };

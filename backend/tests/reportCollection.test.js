@@ -42,6 +42,8 @@ test("filters AND product/batch text with a precise calendar date and escape reg
   assert.equal(filter.batchNo.$options,"i");
   assert.equal(filter.analysisDate.$gte.toISOString(),"2026-10-14T00:00:00.000Z");
   assert.equal(filter.analysisDate.$lt.toISOString(),"2026-10-15T00:00:00.000Z");
+  assert.deepEqual(buildReportFilter({analysisDate:"14-10-2026"}).analysisDate,filter.analysisDate);
+  assert.throws(()=>buildReportFilter({analysisDate:"30-02-2026"}),/valid analysis date/);
   assert.throws(()=>buildReportFilter({analysisDate:"2026-02-30"}),/valid analysis date/);
   assert.throws(()=>buildReportFilter({product:{$ne:""}}),/must be a string/);
 });
@@ -54,8 +56,14 @@ test("decimal values and dates reach the browser as readable strings",()=>{
 });
 test("PDF and Excel contain full calculation sections including minute intervals and Dn",async()=>{
   const record=fixture();
+  record.useBefore="2027-03-05";
+  record.analysedDate="2026-10-15";
+  record.checkedDate="2026-10-16";
   const pdf=await createReportsPdf([record]);
   assert.equal(pdf.subarray(0,4).toString(),"%PDF");
+  for(const date of ["14-10-2026","05-03-2027","15-10-2026","16-10-2026"]) {
+    assert.ok(pdf.includes(Buffer.from(date)),date);
+  }
   const buffer=await createReportsExcel([record]);
   const workbook=new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);
@@ -68,6 +76,7 @@ test("PDF and Excel contain full calculation sections including minute intervals
   }
   assert.ok(values.includes("39.6"));
   assert.ok(values.includes("439618.2"));
+  for(const date of ["14-10-2026","05-03-2027","15-10-2026","16-10-2026"]) assert.ok(values.includes(date),date);
 });
 test("list and both exports apply the exact same active filters",async()=>{
   const queries=[];
@@ -100,6 +109,12 @@ test("suggestions update for typed product/batch text and partial date input",as
   assert.deepEqual(res.body.analysisDates,["2026-10-14"]);
   assert.equal(queries[0].product.$regex,"Upa");
   assert.equal(queries[0].batchNo.$regex,"011");
+  const dayFirst=response();
+  await getReportSuggestions({query:{analysisDate:"14-10"}},dayFirst);
+  assert.deepEqual(dayFirst.body.analysisDates,["2026-10-14"]);
+  const partialDay=response();
+  await getReportSuggestions({query:{analysisDate:"20"}},partialDay);
+  assert.deepEqual(partialDay.body.analysisDates,[]);
 });
 test("Excel preserves decimal AREA precision and supports distinct sheets for each filtered report",async()=>{
   const first=fixture(),second=fixture("030-A-012");

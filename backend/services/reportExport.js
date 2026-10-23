@@ -14,7 +14,7 @@ function metadata(report) {
   return [
     ["Product", valueText(report.product), "Expt.No. / AR No.", valueText(report.experimentNo)],
     ["Batch No.", valueText(report.batchNo), "Date of analysis", dateText(report.analysisDate)],
-    ["Condition", valueText(report.condition), "", ""],
+    [report.pack ? "Condition / Pack" : "Condition", [report.condition,report.pack].filter(Boolean).join(" | "), "", ""],
     ["WRS No.", valueText(report.wrsNo), "Use before", dateText(report.useBefore)],
   ];
 }

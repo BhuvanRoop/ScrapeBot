@@ -1,12 +1,23 @@
 import { buildTestAreas, createReportForm, UNITS } from "./reportForm.js";
+import {reportKey} from "../../../shared/reportNames.js";
 
 const pointKey = point => point.timeUnit + ":" + point.timeValue;
+
+function selectedReport(reports, key) {
+  const exact = reports.find(report => reportKey(report) === key);
+  if (exact) return exact;
+  // Backwards compatibility for callers which select a unique batch number.
+  const matches = reports.filter(report => report.batchNo === key);
+  if (matches.length > 1) throw new Error("Select the batch's specific stability condition and pack.");
+  return matches[0];
+}
 
 export function getMappedReadings(reports, unassignedReadings = []) {
   const rows = reports.flatMap(report => report.timePoints.flatMap(point =>
     point.readings.map(reading => ({
       id: reading._mappingId,
       batchNo: report.batchNo,
+      reportKey: reportKey(report),
       saved: Boolean(report.savedId),
       timeValue: point.timeValue,
       timeUnit: point.timeUnit,
@@ -14,7 +25,7 @@ export function getMappedReadings(reports, unassignedReadings = []) {
     }))
   ));
   rows.push(...unassignedReadings.map(row => ({
-    ...row, id: row.reading._mappingId, batchNo: "", saved: false,
+    ...row, id: row.reading._mappingId, batchNo: "", reportKey: "", saved: false,
   })));
   return rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 }
@@ -50,9 +61,9 @@ export function moveMappedReading(reports, unassignedReadings, id, targetBatchNo
   const state = structuredClone({ reports, unassignedReadings });
   const source = locate(state, id);
   if (source.report?.savedId) throw new Error("Delete the saved report before reassigning its readings.");
-  if ((source.report?.batchNo ?? "") === targetBatchNo) return state;
-  const target = targetBatchNo ? state.reports.find(report => report.batchNo === targetBatchNo) : null;
+  const target = targetBatchNo ? selectedReport(state.reports, targetBatchNo) : null;
   if (targetBatchNo && !target) throw new Error("Choose an existing batch report.");
+  if (source.report === target || (!source.report && !target)) return state;
   if (target?.savedId) throw new Error("Readings cannot be moved into a saved report.");
 
   const time = { timeValue: source.point.timeValue, timeUnit: source.point.timeUnit };
@@ -99,7 +110,7 @@ export function moveBatchReadings(reports, unassignedReadings, sourceBatch, targ
   if (!sourceBatch || !targetBatch || sourceBatch === targetBatch) {
     throw new Error("Select two different batch reports.");
   }
-  const source = reports.find(report => report.batchNo === sourceBatch);
+  const source = selectedReport(reports, sourceBatch);
   if (!source) throw new Error("Source batch report was not found.");
   const ids = source.timePoints.flatMap(point => point.readings.map(row => row._mappingId));
   if (!ids.length) throw new Error("This batch has no readings left to move.");
@@ -112,13 +123,13 @@ export function moveBatchReadings(reports, unassignedReadings, sourceBatch, targ
 
 export function removeBatchReport(reports, unassignedReadings, batchNo) {
   const state = structuredClone({ reports, unassignedReadings });
-  const source = state.reports.find(report => report.batchNo === batchNo);
+  const source = selectedReport(state.reports, batchNo);
   if (!source) throw new Error("Batch report was not found.");
   for (const point of source.timePoints) {
     state.unassignedReadings.push(...point.readings.map(reading => ({
       timeValue: point.timeValue, timeUnit: point.timeUnit, reading,
     })));
   }
-  state.reports = state.reports.filter(report => report.batchNo !== batchNo);
+  state.reports = state.reports.filter(report => report !== source);
   return state;
 }

@@ -1,5 +1,6 @@
 import { formatCorrectedValue } from "./dissolution.js";
 export { formatCorrectedValue };
+export { dateText } from "./dates.js";
 export const UNITS = [1, 2, 3, 4, 5, 6];
 export const WEIGHT_ROWS = [
   [["P", "P"], ["Ws", "Ws mg"], ["V2", "V2 mL"], ["Tv", "Tv mL"], ["V5", "V5 mL"]],
@@ -17,7 +18,6 @@ export function valueText(value) {
   if (typeof value === "object" && "$numberDecimal" in value) return value.$numberDecimal;
   return String(value);
 }
-export function dateText(value) { return valueText(value).slice(0, 10); }
 export function timeText(point) {
   return (point.timeValue ?? point.timeHours) + " " + (point.timeUnit === "minutes" ? "Minutes" : "Hours");
 }

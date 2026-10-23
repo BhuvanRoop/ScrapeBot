@@ -10,7 +10,11 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
   function field(label, value, path, options = {}) {
     const text = options.whole ? formatCorrectedValue(value) : options.type === "date" ? dateText(value) : valueText(value);
     if (!editable) return <span className="sheet-value">{text}</span>;
-    return <input aria-label={label} type={options.type ?? "text"}
+    return <input aria-label={label} type={options.type === "date" ? "text" : options.type ?? "text"}
+      placeholder={options.type === "date" ? "DD-MM-YYYY" : undefined}
+      pattern={options.type === "date" ? "[0-9]{2}-[0-9]{2}-[0-9]{4}" : undefined}
+      maxLength={options.type === "date" ? 10 : undefined}
+      title={options.type === "date" ? "Enter a valid date in DD-MM-YYYY format" : undefined}
       value={text} inputMode={options.decimal ? "decimal" : undefined}
       required={Boolean(options.required)} readOnly={Boolean(options.readOnly)}
       min={options.type === "number" ? 1 : undefined} step={options.type === "number" ? 1 : undefined}
@@ -70,7 +74,9 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
         <th>Expt.No. / AR No.</th><td>{field("Experiment number",report.experimentNo,["experimentNo"])}</td></tr>
       <tr><th>Batch No.</th><td>{field("Batch number",report.batchNo,["batchNo"],{required:true})}</td>
         <th>Date of analysis</th><td>{field("Analysis date",report.analysisDate,["analysisDate"],{type:"date"})}</td></tr>
-      {/* <tr><th>Condition</th><td colSpan="3">{field("Condition",report.condition,["condition"],{readOnly:true})}</td></tr> */}
+      {(report.condition || report.pack) && <tr><th>Condition / Pack</th><td colSpan="3">
+        <span className="sheet-value">{[report.condition,report.pack].filter(Boolean).join(" · ")}</span>
+      </td></tr>}
       <tr><th>WRS No.</th><td>{field("WRS number",report.wrsNo,["wrsNo"])}</td>
         <th>Use before</th><td>{field("Use before",report.useBefore,["useBefore"],{type:"date"})}</td></tr>
     </tbody></table></div>

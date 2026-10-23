@@ -6,13 +6,12 @@ import ReportSheet from "../components/ReportSheet.jsx";
 import useAxios from "../../useAxios.js";
 import "./createReport.css";
 import "./allReports.css";
+import { dateText, toIsoDate } from "../../../shared/dates.js";
 
 const emptyFilters = {product:"",batchNo:"",analysisDate:""};
 function validDate(value) {
   if (!value) return true;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(value + "T00:00:00.000Z");
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value;
+  return /^\d{2}-\d{2}-\d{4}$/.test(value) && Boolean(toIsoDate(value));
 }
 
 export default function AllReports() {
@@ -80,19 +79,19 @@ export default function AllReports() {
         {[
           ["product","Product","products","Type a product"],
           ["batchNo","Batch No.","batchNumbers","Type a batch number"],
-          ["analysisDate","Date of analysis","analysisDates","YYYY-MM-DD"],
+          ["analysisDate","Date of analysis","analysisDates","DD-MM-YYYY"],
         ].map(([key,label,suggestionKey,placeholder]) => <label key={key}>{label}
           <input aria-label={label+" filter"} value={filters[key]} list={"report-suggestions-"+key}
-            placeholder={placeholder} maxLength={200} disabled={Boolean(exporting)} autoComplete="off"
+            placeholder={placeholder} maxLength={key === "analysisDate" ? 10 : 200} disabled={Boolean(exporting)} autoComplete="off"
             onChange={event=>changeFilter(key,event.target.value)} />
           <datalist id={"report-suggestions-"+key}>
-            {(suggestions[suggestionKey]??[]).map(value=><option value={value} key={value}/>)}
+            {(suggestions[suggestionKey]??[]).map(value=><option value={key === "analysisDate" ? dateText(value) : value} key={value}/>)}
           </datalist>
         </label>)}
         <button className="btn btn-secondary" type="button" disabled={Boolean(exporting)}
           onClick={()=>setFilters({...emptyFilters})}>Clear filters</button>
       </section>
-      {!dateIsValid && <p className="sheet-notice" role="status">Enter a complete valid analysis date in YYYY-MM-DD format, or clear the date filter.</p>}
+      {!dateIsValid && <p className="sheet-notice" role="status">Enter a complete valid analysis date in DD-MM-YYYY format, or clear the date filter.</p>}
       {loading && dateIsValid && <p role="status">Loading matching reports...</p>}
       {!loading && data.error && <p className="sheet-notice" role="alert">{data.error}</p>}
       <div className="reports-export-bar">

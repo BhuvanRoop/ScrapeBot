@@ -2,6 +2,7 @@ import Report from "../models/report.js";
 import {buildReportFilter,dateRange,readFilters,serializeReport} from "../services/reportQuery.js";
 import {createReportsExcel,createReportsPdf} from "../services/reportExport.js";
 import {calculateReportResults} from "../../shared/dissolution.js";
+import {dateText} from "../../shared/dates.js";
 
 function failure(res,error) {
   if (error.status) return res.status(error.status).json({message:error.message});
@@ -29,8 +30,9 @@ export async function getReportSuggestions(req,res) {
       Report.distinct("analysisDate",buildReportFilter({...base,analysisDate:""})),
     ]);
     const texts=items=>[...new Set(items.filter(Boolean).map(String))].sort((a,b)=>a.localeCompare(b)).slice(0,25);
+    const isoPrefix=/^\d{4}(?:-|$)/.test(filters.analysisDate);
     const analysisDates=[...new Set(dates.filter(Boolean).map(value=>new Date(value).toISOString().slice(0,10)))]
-      .filter(day=>day.startsWith(filters.analysisDate)).sort().slice(0,25);
+      .filter(day=>(isoPrefix?day:dateText(day)).startsWith(filters.analysisDate)).sort().slice(0,25);
     return res.status(200).json({products:texts(products),batchNumbers:texts(batches),analysisDates});
   }catch(error){return failure(res,error);}
 }

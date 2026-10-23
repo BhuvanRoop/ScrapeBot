@@ -49,9 +49,53 @@ Success:
 - Statistics-only pages (Mean, Std. Dev., %RSD) are accepted and contribute no
   sample records. The complete report must contain at least one measured AREA.
 - Headers may repeat, span two lines, or omit unrelated columns such as Amount.
-  Sample Name, Inj and Area remain necessary; their coordinates define the cells.
+  Sample Name (or SampleName/Variable Name), Inj/Injection and Area/Peak Area
+  are identified by their names, in any column order. Other columns, including
+  Vial, Date Acquired, Height, Amount and percentage AREA, are not returned.
+- Both Sample Summary and Component Summary tables are supported. When vertical
+  table rules are present, they define the column boundaries. This separates
+  SampleName from Vial and prevents left-aligned dates from entering the narrow
+  Inj cell beneath a centered Date Acquired heading. PDFs without usable rules
+  use header positions and injection alignment. Ambiguous or missing required
+  headings/readings are rejected instead of silently returning wrong data.
+- Later pages may omit headings: columns are carried forward only within the
+  current PDF. Wrapped names can continue across a page boundary and are joined
+  before returning JSON. Hyphen-delimited names are rejoined without inserting
+  spaces into the identifier.
+- A headerless first page is accepted only for the verified ruled, eight-column
+  Component Summary format (row, sample, vial, injection, acquisition date/time,
+  component name, RT, AREA). Its title and multiple agreeing rows are checked;
+  this fallback does not guess AREA from an arbitrary unlabelled numeric table.
 - Wrapped sample names are joined. Source names, including batch-label spelling,
   are preserved instead of inferred or corrected.
+- Names for both dissolution and assay are preserved. The response stays exactly
+  `{ "variables": [{ "variable": "...", "inj": 1, "area": "123.4500" }] }`;
+  recognizing names never changes, filters or adds fields to extracted readings.
+
+## Naming convention and dissolution prefill
+
+The supplied naming procedure and older reports are supported by
+`shared/reportNames.js`, used by `backend/services/reportPrefill.js`:
+
+- Standard preparation: STD-1, STANDARD-1, Standard solution-1 and
+  Standard_Solution_1 (likewise preparation 2). All dissolution drafts use only
+  preparation 1; preparation 2 is retained in extracted JSON.
+- Brackets: BKT STD-1, BKT_STD_1, B.STD-1, B.Standard-1 and B.Standard -1.
+  Brackets remain sorted numerically and are not associated with sampling times.
+- Dissolution: 031-A-001-Initial-5MIN-1 and
+  031-A-001-1M-40C/75%RH-PVC/Aclar-0.25HOURS-1; older underscore names remain valid.
+- Time: minutes/min/mins/m and hours/hour/hr/hrs/h, including decimal values.
+- Conditions: Initial, RT, 1M-40C/75%RH, 3M-60C, 6M-30C/65%RH,
+  1M-25C/60%RH; the procedure's shortened 75% spelling is recognized as humidity.
+- Packs: Glass bottle, HDPE bottle, PVC/ACLAR and ALU/ALU.
+- Assay: 031-A-001, 031-A-001-Initial--1 and
+  031-A-001-1M-40C/75%RH-PVC/Aclar--1. Assay is extraction-only and never
+  becomes a fabricated dissolution time point or calculation sheet.
+
+Dissolution drafts are separate for each batch/condition/pack combination.
+The original variable string is retained, including separators and spelling.
+Column detection is independent of these naming conventions. Scans still need
+OCR; this implementation does not claim to infer arbitrary unlabeled tables.
 
 Failure:
 - Exit code 1 for an invalid report, empty/oversized input, or a file read error.
@@ -88,4 +132,7 @@ To also check your real PDF with both stdin and filename input, in PowerShell:
 
     $env:SAMPLE_REPORT_PATH = 'C:\Users\bhuva\Downloads\030-A-003.pdf'
     $env:VARIANT_REPORT_PATH = 'C:\Users\bhuva\Downloads\030-A-011 & 012.pdf'
+    $env:COMPONENT_REPORT_PATH = 'C:\Users\bhuva\Downloads\030-A-016.pdf'
+    $env:HEADERLESS_REPORT_PATH = 'C:\Users\bhuva\Downloads\031-A-001 1M Sample Set report-2.pdf'
+    $env:CONTINUATION_REPORT_PATH = 'C:\Users\bhuva\Downloads\184582 1M & 031-A-001 Ini Sample Set report-1.pdf'
     python -B -m unittest discover -s Extraction -p "test_*.py" -v

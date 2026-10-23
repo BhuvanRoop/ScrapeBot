@@ -1,4 +1,5 @@
 import { calculateReportResults } from "../../../shared/dissolution.js";
+import { dateText, toIsoDate } from "../../../shared/dates.js";
 
 export const UNITS = [1, 2, 3, 4, 5, 6];
 export const WEIGHT_FIELDS = ["P", "Ws", "V1", "V2", "V3", "V4", "V5", "Tv", "L"];
@@ -22,11 +23,11 @@ export function createReportForm(report) {
   const result = structuredClone(report);
   result.sourceBatchNo = report.sourceBatchNo ?? report.batchNo;
   for (const key of [
-    "organisationName", "organisationLocation", "product", "experimentNo",
+    "organisationName", "organisationLocation", "product", "experimentNo", "pack",
     "analysisDate", "wrsNo", "useBefore", "analysedBy", "analysedDate",
     "checkedBy", "checkedDate", "sheetNo", "sopNo",
   ]) result[key] = text(result[key]);
-  for (const key of ["analysisDate", "useBefore", "analysedDate", "checkedDate"]) result[key] = result[key].slice(0,10);
+  for (const key of ["analysisDate", "useBefore", "analysedDate", "checkedDate"]) result[key] = dateText(result[key]);
   result.weightsAndDilutions = Object.fromEntries(
     WEIGHT_FIELDS.map(key => [key, text(result.weightsAndDilutions?.[key])])
   );
@@ -46,7 +47,7 @@ export function createReportForm(report) {
     readings: point.readings.map((row, index) => ({
       ...row, area: text(row.area),
       _mappingId: row._mappingId ?? String(row.sourceVariableId ??
-        [report.sourceVariablesId, report.batchNo, point.timeUnit ?? "hours", point.timeValue ?? point.timeHours, index].join(":")),
+        [report.sourceVariablesId, report.sourceReportKey ?? report.batchNo, point.timeUnit ?? "hours", point.timeValue ?? point.timeHours, index].join(":")),
     })),
     drugDissolvedPercent: Object.fromEntries(UNITS.map(unit => [
       "unit" + unit, text(point.drugDissolvedPercent?.["unit" + unit]),
@@ -99,6 +100,10 @@ export function getReportProblems(report) {
     }
   }
   if (!report.batchNo?.trim()) problems.push("Batch number is missing.");
+  for (const [key, label] of [["analysisDate", "Analysis date"], ["useBefore", "Use before"],
+    ["analysedDate", "Analysed date"], ["checkedDate", "Checked date"]]) {
+    if (report[key] && !toIsoDate(report[key])) problems.push(label + ": enter a valid date in DD-MM-YYYY format.");
+  }
   function checkPositive(value, label) {
     const cleaned = areaValue(value);
     if (cleaned === null || !decimal.test(cleaned) || !/[1-9]/.test(cleaned.split(/[Ee]/)[0])) {
@@ -146,6 +151,11 @@ export function toReportPayload(form) {
   report.checkedBy = text(report.checkedBy).trim();
   for (const key of ["analysisDate", "useBefore", "analysedDate", "checkedDate"]) {
     if (!report[key]) delete report[key];
+    else {
+      const iso = toIsoDate(report[key]);
+      if (!iso) throw new Error("Enter a valid date in DD-MM-YYYY format.");
+      report[key] = iso;
+    }
   }
   const decimalObject = object => Object.fromEntries(
     Object.entries(object).map(([key, value]) => [key, areaValue(value)])

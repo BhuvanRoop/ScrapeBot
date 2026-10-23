@@ -128,7 +128,9 @@ const reportSchema = new Schema({
   sampleNumber: { ...positiveInteger },
   batchNo: { type: String, required: true, trim: true },
   sourceBatchNo: optionalText, // Original extracted label; batchNo is the reviewed label.
+  sourceReportKey: optionalText,
   condition: optionalText,
+  pack: optionalText,
 
   organisationName: optionalText,
   organisationLocation: optionalText,

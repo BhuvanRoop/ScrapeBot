@@ -9,12 +9,11 @@ import {
 import "./createReport.css";
 import ReportSheet from "../components/ReportSheet.jsx";
 import {extractionFullySubmitted} from "../../../shared/dissolution.js";
+import {reportKey,reportLabel} from "../../../shared/reportNames.js";
 import {
   editMappedReading, getMappedReadings, moveBatchReadings,
   moveMappedReading, removeBatchReport,
 } from "../utils/reportMapping.js";
-
-const reportKey = report => report.sourceBatchNo ?? report.batchNo;
 
 function Field({ label, value, onChange, required = false, type = "text", ...props }) {
   return <input
@@ -102,7 +101,8 @@ export default function CreateReport() {
 
   function changeSheet(index, path, value) {
     if (path.length === 1 && path[0] === "batchNo" && value.trim() &&
-      reports.some((report, otherIndex) => otherIndex !== index && report.batchNo.trim() === value.trim())) {
+      reports.some((report, otherIndex) => otherIndex !== index && report.batchNo.trim() === value.trim() &&
+        (report.condition ?? "") === (reports[index].condition ?? "") && (report.pack ?? "") === (reports[index].pack ?? ""))) {
       toast.error("That batch already has a report. Use the common mapping editor to move its readings.");
       return;
     }
@@ -173,7 +173,7 @@ export default function CreateReport() {
   async function handleDelete(report) {
     if (busy) return;
     const message = "Delete " + (report.savedId ? "the saved MongoDB report" : "the draft report") +
-      " for batch " + report.batchNo + "? "  
+      " for batch " + reportLabel(report) + "? "
       // " readings will remain in the common editor as unassigned. The original extraction is retained.";
     if (!window.confirm(message)) return;
     setDeleting(reportKey(report));
@@ -183,7 +183,7 @@ export default function CreateReport() {
       });
       setData(previous => previous.key === requestKey ? {
         ...previous,
-        ...removeBatchReport(previous.reports, previous.unassignedReadings ?? [], report.batchNo),
+        ...removeBatchReport(previous.reports, previous.unassignedReadings ?? [], reportKey(report)),
       } : previous);
       setSaveErrors(previous => ({ ...previous, [reportKey(report)]: "" }));
       toast.success("Report deleted for batch " + report.batchNo);
@@ -199,7 +199,7 @@ export default function CreateReport() {
     <main className="create-reports">
       <div className="create-reports-heading">
         <div><h1>Create calculation reports</h1>
-          <p>One sheet per batch. Extracted readings, weights and dilution details, and both sign-off names are required.</p>
+          <p>One sheet per batch, stability condition and pack. Extracted readings, weights and dilution details, and both sign-off names are required.</p>
         </div>
         <Link className="btn btn-secondary" to="/upload">Back to upload</Link>
       </div>
@@ -228,13 +228,13 @@ export default function CreateReport() {
         const problems = getReportProblems(report);
         const key = reportKey(report);
         return <form className="calculation-report" key={requestKey + ":" + key}
-          aria-label={"Calculation report for " + report.batchNo}
+          aria-label={"Calculation report for " + reportLabel(report)}
           onSubmit={event => handleSubmit(event, index)}>
           <div className="report-batch-heading">
-            <h2>Sample {report.sampleNumber} · Batch {report.batchNo}</h2>
+            <h2>Sample {report.sampleNumber} · Batch {reportLabel(report)}</h2>
             {report.savedId && <span role="status">Saved · {report.savedId}</span>}
             <button className="btn report-delete-button" type="button"
-              aria-label={"Delete report for " + report.batchNo}
+              aria-label={"Delete report for " + reportLabel(report)}
               disabled={busy} onClick={() => handleDelete(report)}>
               {deleting === key ? "Deleting..." : "Delete report"}
             </button>
@@ -267,16 +267,16 @@ export default function CreateReport() {
           <label>Move all readings from
             <select name="sourceBatch" aria-label="Source batch for bulk mapping" required disabled={busy}>
               <option value="">Select source batch</option>
-              {reports.map(report => <option key={reportKey(report)} value={report.batchNo} disabled={Boolean(report.savedId)}>
-                {report.batchNo}
+              {reports.map(report => <option key={reportKey(report)} value={reportKey(report)} disabled={Boolean(report.savedId)}>
+                {reportLabel(report)}
               </option>)}
             </select>
           </label>
           <label>To batch
             <select name="targetBatch" aria-label="Target batch for bulk mapping" required disabled={busy}>
               <option value="">Select target batch</option>
-              {reports.map(report => <option key={reportKey(report)} value={report.batchNo} disabled={Boolean(report.savedId)}>
-                {report.batchNo}
+              {reports.map(report => <option key={reportKey(report)} value={reportKey(report)} disabled={Boolean(report.savedId)}>
+                {reportLabel(report)}
               </option>)}
             </select>
           </label>
@@ -290,14 +290,14 @@ export default function CreateReport() {
           <tbody>{mappingRows.map((row, rowIndex) => <tr key={row.id}>
             <td>{row.reading.variable}</td>
             <td><select aria-label={"Batch for " + row.reading.variable + ", reading " + (rowIndex + 1)}
-              value={row.batchNo} disabled={busy || row.saved}
+              value={row.reportKey} disabled={busy || row.saved}
               onChange={event => {
                 const target = event.target.value;
                 applyMapping((current, unassigned) => moveMappedReading(current, unassigned, row.id, target));
               }}>
               <option value="">Unassigned</option>
-              {reports.map(report => <option key={reportKey(report)} value={report.batchNo} disabled={Boolean(report.savedId)}>
-                {report.batchNo}
+              {reports.map(report => <option key={reportKey(report)} value={reportKey(report)} disabled={Boolean(report.savedId)}>
+                {reportLabel(report)}
               </option>)}
             </select></td>
             <td>{formatTime(row)}</td><td>{row.reading.inj}</td>

@@ -14,6 +14,12 @@ plus nonblank Analysed by and Checked by names. These rules are enforced in
 the form and Mongoose schema. Other metadata and sign-off dates remain optional.
 `batchNo` is the editable, reviewed label used in report displays and exports;
 `sourceBatchNo` preserves the original extracted label for source validation.
+`reportNames.js` recognizes the documented and legacy standard, bracket,
+dissolution and assay names. Dissolution prefill uses a `sourceReportKey` for each
+batch/condition/pack combination; it remains stable when a batch label is edited.
+This key also identifies the exact report in the common mapping editor. Condition
+and pack are displayed and exported, so separate stability readings never share
+an observation cell accidentally. Assay records remain extraction-only.
 
 `calculateReportResults` also calculates correction factors (`Dn * 10 / Tv`,
 using the workbook's 10 mL withdrawal), and corrected results (current Dn plus
