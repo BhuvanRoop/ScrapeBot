@@ -1,7 +1,10 @@
 import { useState } from "react";
+import DateInput from "./DateInput.jsx";
 import {
   UNITS, WEIGHT_ROWS, SIGNATURE_FIELDS, RESULT_KEYS, RESULT_LABELS,
   valueText, dateText, timeText, weightValue, formatCorrectedValue,
+  BKT_RSD_NUMERATOR, BKT_RSD_DENOMINATOR, BKT_RSD_NOTE,
+  STANDARD2_WEIGHT_ROWS,
 } from "../../../shared/reportLayout.js";
 import {dnInputsReady} from "../../../shared/dissolution.js";
 
@@ -10,11 +13,11 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
   function field(label, value, path, options = {}) {
     const text = options.whole ? formatCorrectedValue(value) : options.type === "date" ? dateText(value) : valueText(value);
     if (!editable) return <span className="sheet-value">{text}</span>;
-    return <input aria-label={label} type={options.type === "date" ? "text" : options.type ?? "text"}
-      placeholder={options.type === "date" ? "DD-MM-YYYY" : undefined}
-      pattern={options.type === "date" ? "[0-9]{2}-[0-9]{2}-[0-9]{4}" : undefined}
-      maxLength={options.type === "date" ? 10 : undefined}
-      title={options.type === "date" ? "Enter a valid date in DD-MM-YYYY format" : undefined}
+    if (options.type === "date") return <DateInput aria-label={label} value={value}
+      required={Boolean(options.required)} 
+      type={options.type ?? "date"}
+      onChange={event=>onChange(path,event.target.value)} />;
+    return <input aria-label={label} type={options.type ?? "text"}
       value={text} inputMode={options.decimal ? "decimal" : undefined}
       required={Boolean(options.required)} readOnly={Boolean(options.readOnly)}
       min={options.type === "number" ? 1 : undefined} step={options.type === "number" ? 1 : undefined}
@@ -74,14 +77,15 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
         <th>Expt.No. / AR No.</th><td>{field("Experiment number",report.experimentNo,["experimentNo"])}</td></tr>
       <tr><th>Batch No.</th><td>{field("Batch number",report.batchNo,["batchNo"],{required:true})}</td>
         <th>Date of analysis</th><td>{field("Analysis date",report.analysisDate,["analysisDate"],{type:"date"})}</td></tr>
-      {(report.condition || report.pack) && <tr><th>Condition / Pack</th><td colSpan="3">
-        <span className="sheet-value">{[report.condition,report.pack].filter(Boolean).join(" · ")}</span>
-      </td></tr>}
+      {(editable || report.condition || report.pack) && <tr>
+        <th>Condition</th><td>{field("Condition",report.condition,["condition"])}</td>
+        <th>Pack</th><td>{field("Pack",report.pack,["pack"])}</td>
+      </tr>}
       <tr><th>WRS No.</th><td>{field("WRS number",report.wrsNo,["wrsNo"])}</td>
         <th>Use before</th><td>{field("Use before",report.useBefore,["useBefore"],{type:"date"})}</td></tr>
     </tbody></table></div>
     <div className="sheet-table-scroll"><table className="sheet-table">
-      <caption>Weights and dilution details</caption>
+      <caption>STANDARD 1 - Weights and dilution details</caption>
       <tbody>{WEIGHT_ROWS.map((row,index) => <tr key={index}>{row.map(([key,label]) =>
         <td key={key}><label>{label}{field(label,weightValue(report,key),
           key==="averageArea"?["standard","averageArea"]:["weightsAndDilutions",key],
@@ -89,11 +93,6 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
         )}</label></td>
       )}</tr>)}</tbody>
     </table></div>
-    {collapsible && <button type="button" className="btn btn-secondary report-display-toggle"
-      aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-      {expanded ? "Hide observations and calculations" : "Show observations and calculations"}
-    </button>}
-    {expandedContent && <>
       <div className="sheet-table-scroll"><table className="sheet-table">
         <caption>Standard Area — Standard Solution-1</caption>
         <thead><tr>{report.standard.readings.map((reading,index) => <th key={index}>
@@ -108,6 +107,40 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
           <td>{field("Standard RSD percent",report.standard.rsdPercent,["standard","rsdPercent"],{decimal:true,readOnly:true})}</td>
         </tr></tbody>
       </table></div>
+      <div className="sheet-table-scroll"><table className="sheet-table">
+        <caption>STANDARD 2 - Weights and dilution details</caption>
+        <tbody>{STANDARD2_WEIGHT_ROWS.map((row,index)=><tr key={index}>{row.map(([key,label])=><td key={key}>
+          <label>{label}{field("Standard 2 " + label,
+            key==="averageArea"?report.standard2?.averageArea:report.standard2?.weightsAndDilutions?.[key],
+            key==="averageArea"?["standard2","averageArea"]:["standard2","weightsAndDilutions",key],
+            {decimal:true,required:Boolean(report.standard2),readOnly:key==="averageArea"})}</label>
+        </td>)}</tr>)}</tbody>
+      </table></div>
+      <div className="sheet-table-scroll"><table className="sheet-table">
+        <caption>STANDARD 2 AREA - Standard Solution-2</caption>
+        <thead><tr>{(report.standard2?.readings ?? [{inj:1},{inj:2}]).map((reading,index)=><th key={index}>
+          {field("Standard 2 injection " + (index+1),reading.inj,["standard2","readings",index,"inj"],
+            {type:"number",required:Boolean(report.standard2)})}
+        </th>)}<th>Average</th><th>SIMILARITY FACTOR</th></tr></thead>
+        <tbody><tr>{(report.standard2?.readings ?? [{inj:1},{inj:2}]).map((reading,index)=><td key={index} className="sheet-extracted">
+          {field("Standard 2 AREA, injection " + reading.inj,reading.area,["standard2","readings",index,"area"],
+            {decimal:true,required:Boolean(report.standard2)})}
+        </td>)}<td>{field("Standard 2 average AREA",report.standard2?.averageArea,["standard2","averageArea"],{readOnly:true})}</td>
+          <td>{field("Similarity factor",report.similarityFactor,["similarityFactor"],{readOnly:true})}</td>
+        </tr></tbody>
+      </table></div>
+      {/* <div className="sheet-formula" aria-label="Similarity factor formula">
+        <span>Similarity factor =</span><span className="sheet-fraction">
+          <span>Average AREA of STD-2</span><span>Average AREA of STD-1</span>
+        </span><span>&times;</span><span className="sheet-fraction">
+          <span>STD-1 weight in mg</span><span>STD-2 weight in mg</span>
+        </span>
+      </div> */}
+    {collapsible && <button type="button" className="btn btn-secondary report-display-toggle"
+      aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+      {expanded ? "Hide observations and calculations" : "Show observations and calculations"}
+    </button>}
+    {expandedContent && <>
       <h4 className="sheet-section-title">Observations</h4>
       <div className="sheet-observations">
         {units("TEST AREA (An)","testAreas")}
@@ -123,27 +156,45 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
         <span>% drug dissolved (Dn) =</span><span className="sheet-fraction">
           <span>An × Ws × V2 × Tv × V5 × P × 100</span><span>As × V1 × V3 × L × V4 × 100</span>
         </span>
+        <span>% RSD BKT STD </span>
+        <span className="sheet-fraction">
+          <span>{BKT_RSD_NUMERATOR} &times; 100</span>
+          <span>{BKT_RSD_DENOMINATOR}</span>
+        </span>
       </div>
-      {editable && <p className="sheet-calculation-note">
+      {/* {editable && <p className="sheet-calculation-note">
         {dnInputsReady(report)
           ? "Dn updates automatically for each measured unit (one decimal place)."
           : "Fill P, Ws, V1–V5, Tv, L and the average standard AREA to calculate Dn. These values and both sign-off names are required to save."}
-      </p>}
+      </p>} */}
       <div className="sheet-observations">
         {units("% DRUG DISSOLVED (Dn)","drugDissolvedPercent",false,true)}
-        <div className="sheet-table-scroll"><table className="sheet-table">
-          <thead><tr><th>% RSD BKT STD</th></tr></thead>
+        <div className="sheet-table-scroll">
+
+          {/* <span></span> */}
+
+
+          <table className="sheet-table">
+                <caption>% RSD BKT STD</caption>
           <tbody>{report.bracketingStandards.map((reading,index) => <tr key={index}><td>
             {field(reading.variable + ", injection " + reading.inj + ", RSD percent",reading.rsdPercent,
-              ["bracketingStandards",index,"rsdPercent"],{decimal:true,readOnly:true})}
+              ["bracketingStandards",index,"rsdPercent"],{whole:true,readOnly:true})}
           </td></tr>)}</tbody>
         </table></div>
       </div>
-      {editable && <p className="sheet-calculation-note">
+      {/* <div className="sheet-formula" aria-label="Bracket standard RSD formula">
+        <span>% RSD BKT STD </span>
+        <span className="sheet-fraction">
+          <span>{BKT_RSD_NUMERATOR} &times; 100</span>
+          <span>{BKT_RSD_DENOMINATOR}</span>
+        </span>
+      </div> */}
+      {/* <p className="sheet-calculation-note">{BKT_RSD_NOTE} Round to a whole number: below .5 down, .5 and above up.</p> */}
+      {/* {editable && <p className="sheet-calculation-note">
         Correction factor = Dn × 10 / Tv. Corrected result = current Dn plus all earlier factors for that unit,
         displayed as a whole number (.5 rounds up). Statistics use unrounded values across all six units;
         unused units count as zero. The 24-hour result repeats the 4-hour factor, matching the supplied Excel sheet.
-      </p>}
+      </p>} */}
       {units("CORRECTION FACTORS","correctionFactors",false,true)}
       {units("CORRECTED RESULTS","correctedResults",true,true)}
       <div className="sheet-signatures">{SIGNATURE_FIELDS.map(([key,label,type]) =>

@@ -18,6 +18,7 @@ const fixture = () => ({
     { variable: "Standard solution-1", inj: "2", area: "439351" },
     { variable: "Standard solution-1", inj: "1", area: "439162" },
     { variable: "Standard solution-2", inj: "1", area: "479284" },
+    { variable: "Standard solution-2", inj: "2", area: "479250" },
     { variable: "Standard solution Day-1 Benchtop", inj: "1", area: "443689" },
     { variable: "1340298_Initial_2hr_1 (15mg)", inj: "1", area: "165875.1234567890123456789012" },
     { variable: "1340298_Initial_2hr_2 (15mg)", inj: "1", area: "162347" },
@@ -51,6 +52,8 @@ function completeReport(report) {
     ...report,
     weightsAndDilutions:{P:"96.6",Ws:"56.9",V1:"100",V2:"3",V3:"100",V4:"1",V5:"1",Tv:"900",L:"15"},
     standard:{...report.standard,averageArea:report.standard.averageArea??"439256.5"},
+    standard2:{...report.standard2,averageArea:report.standard2.averageArea??"479267",
+      weightsAndDilutions:{P:"96.6",Ws:"56",V1:"100",V2:"5",V3:"50"}},
     analysedBy:"Analyst",checkedBy:"Reviewer",
   };
 }
@@ -363,4 +366,25 @@ test("edited batch number persists and is returned by the report list with the o
   assert.equal(list.body.reports[0].batchNo,"REVIEWED-030-A-012");
   const forged=response();await createReport({body:{report:{...payload,sourceBatchNo:"UNRELATED"}}},forged);
   assert.equal(forged.code,422);
+});
+
+test("reviewed condition including an explicitly cleared entry persists instead of the extracted condition",async()=>{
+  Variables.findById=()=>({lean:async()=>fixture()});
+  let saved;
+  Report.prototype.save=async function(){await this.validate();saved=this.toObject();return this;};
+  for(const condition of ["3M-30C/65%RH","Reviewed condition, RT",""]) {
+    const form=createReportForm(mappedReport(0));
+    const originalKey=form.sourceReportKey;
+    assert.equal(form.condition,"Initial");
+    form.condition=condition;
+    const payload=toReportPayload(form);
+    assert.equal(payload.condition,condition);
+    const res=response();await createReport({body:{report:payload}},res);
+    assert.equal(res.code,201,JSON.stringify(res.body));
+    assert.equal(saved.condition,condition);
+    assert.equal(saved.sourceReportKey,originalKey);
+    Report.find=()=>({sort:()=>({lean:async()=>[saved]})});
+    const list=response();await getAllReports({query:{}},list);
+    assert.equal(list.body.reports[0].condition,condition);
+  }
 });

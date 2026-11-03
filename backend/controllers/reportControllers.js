@@ -2,6 +2,7 @@ import Variables from "../models/variables.js";
 import Report from "../models/report.js";
 import { mapSavedVariables } from "../services/reportPrefill.js";
 import { calculateReportResults } from "../../shared/dissolution.js";
+import {toIsoDate} from "../../shared/dates.js";
 
 const validId = value => typeof value === "string" && /^[a-f\d]{24}$/i.test(value);
 
@@ -90,17 +91,30 @@ export async function createReport(req, res) {
     if (!original) {
       return res.status(422).json({ message: "Select a valid original batch, stability condition and pack from the source extraction." });
     }
+    if (!data.standard2 || typeof data.standard2 !== "object" || Array.isArray(data.standard2)) {
+      return res.status(422).json({message:"Complete the Standard 2 readings, weights and dilution details.",
+        errors:[{path:"standard2",message:"Standard 2 is required for new calculation reports."}]});
+    }
 
     // Allow only schema fields; never accept client IDs or timestamps.
     const allowed = [
       "sourceVariablesId", "sampleNumber", "batchNo", "sourceBatchNo", "sourceReportKey", "condition", "pack",
       "organisationName", "organisationLocation", "product", "experimentNo",
-      "analysisDate", "wrsNo", "useBefore", "weightsAndDilutions", "standard",
+      "analysisDate", "wrsNo", "useBefore", "weightsAndDilutions", "standard", "standard2", "similarityFactor",
       "bracketingStandards", "timePoints", "analysedBy", "analysedDate",
       "checkedBy", "checkedDate", "sheetNo", "sopNo",
     ];
     const payload = Object.fromEntries(allowed
       .filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
+    // Reviewed metadata is authoritative, including an explicitly cleared pack.
+    payload.pack = data.pack ?? "";
+    for (const key of ["analysisDate","useBefore","analysedDate","checkedDate"]) {
+      if (payload[key] == null || payload[key] === "") {delete payload[key];continue;}
+      const iso = toIsoDate(payload[key]);
+      if (!iso) return res.status(422).json({message:"Check the report dates.",
+        errors:[{path:key,message:"Enter a valid date in DD-MM-YYYY format."}]});
+      payload[key] = iso;
+    }
     payload.sourceBatchNo = sourceBatchNo;
     payload.sourceReportKey = original.sourceReportKey;
     const report = new Report(calculateReportResults(payload));

@@ -1,5 +1,6 @@
 export const UNIT_NUMBERS = [1, 2, 3, 4, 5, 6];
 export const DILUTION_FIELDS = ["P", "Ws", "V1", "V2", "V3", "V4", "V5", "Tv", "L"];
+export const STANDARD2_FIELDS = ["P", "Ws", "V1", "V2", "V3"];
 function decimal(value) {
   if (value == null || String(value).trim() === "") return null;
   const match = String(value).trim().replaceAll(",", "").match(/^(\d+)(?:\.(\d+))?(?:[Ee]([+-]?\d+))?$/);
@@ -16,14 +17,22 @@ function decimalText(integer, scale, fixed = false) {
   const fraction = fixed ? digits.slice(split) : digits.slice(split).replace(/0+$/, "");
   return digits.slice(0, split) + (fraction ? "." + fraction : "");
 }
-export function averageStandardArea(readings = []) {
-  if (readings.length !== 5 || new Set(readings.map(row => Number(row.inj))).size !== 5 ||
-    readings.some(row => ![1, 2, 3, 4, 5].includes(Number(row.inj)))) return null;
+export function averageStandardArea(readings = [], count = 5) {
+  if (![2, 5].includes(count) || readings.length !== count ||
+    new Set(readings.map(row => Number(row.inj))).size !== count ||
+    readings.some(row => !Number.isInteger(Number(row.inj)) || Number(row.inj) < 1 || Number(row.inj) > count)) return null;
   const values = readings.map(row => decimal(row.area));
   if (values.some(value => !value || value.integer <= 0n)) return null;
   const scale = Math.max(0, ...values.map(value => value.scale));
   const sum = values.reduce((total, value) => total + value.integer * 10n ** BigInt(scale - value.scale), 0n);
-  return decimalText(sum * 2n, scale + 1);
+  return decimalText(sum * (count === 5 ? 2n : 5n), scale + 1);
+}
+export function calculateSimilarityFactor(average1, average2, weight1, weight2) {
+  const values = [average1, average2, weight1, weight2].map(fraction);
+  if (values.some(value => !value || value.top <= 0n)) return null;
+  const [a1, a2, w1, w2] = values;
+  return rounded({top:a2.top * w1.top * a1.bottom * w2.bottom,
+    bottom:a2.bottom * w1.bottom * a1.top * w2.top}, 2);
 }
 export function dnInputsReady(report) {
   const average = decimal(report.standard?.averageArea);
@@ -139,12 +148,19 @@ export function calculateReportResults(report) {
   const result = structuredClone(report);
   if (result.standard?.readings?.length === 5) result.standard.averageArea = averageStandardArea(result.standard.readings);
   const completeStandards = averageStandardArea(result.standard?.readings ?? []) != null;
+  if (result.standard2) {
+    result.standard2.averageArea = averageStandardArea(result.standard2.readings ?? [], 2);
+  }
+  result.similarityFactor = completeStandards ? calculateSimilarityFactor(
+    result.standard.averageArea, result.standard2?.averageArea,
+    result.weightsAndDilutions?.Ws, result.standard2?.weightsAndDilutions?.Ws
+  ) : null;
   const standardAreas = (result.standard?.readings ?? []).map(row => row.area);
   if (result.standard) result.standard.rsdPercent = completeStandards ? calculateRsd(standardAreas) : null;
   for (const bracket of result.bracketingStandards ?? []) {
     const area = decimal(bracket.area);
     bracket.rsdPercent = completeStandards && area?.integer > 0n
-      ? calculateRsd([...standardAreas, bracket.area]) : null;
+      ? calculateRsd([...standardAreas, bracket.area], 0) : null;
   }
   for (const point of result.timePoints ?? []) {
     const areas = point.readings ? Object.fromEntries(UNIT_NUMBERS.map(unit => {

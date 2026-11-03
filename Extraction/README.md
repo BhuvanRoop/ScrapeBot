@@ -78,8 +78,9 @@ The supplied naming procedure and older reports are supported by
 `shared/reportNames.js`, used by `backend/services/reportPrefill.js`:
 
 - Standard preparation: STD-1, STANDARD-1, Standard solution-1 and
-  Standard_Solution_1 (likewise preparation 2). All dissolution drafts use only
-  preparation 1; preparation 2 is retained in extracted JSON.
+  Standard_Solution_1 (likewise preparation 2). Both preparations are retained in
+  extracted JSON and saved in Variables. All dissolution drafts share preparation
+  1 for Dn and preparation 2 (injections 1 and 2) for the similarity factor.
 - Brackets: BKT STD-1, BKT_STD_1, B.STD-1, B.Standard-1 and B.Standard -1.
   Brackets remain sorted numerically and are not associated with sampling times.
 - Dissolution: 031-A-001-Initial-5MIN-1 and

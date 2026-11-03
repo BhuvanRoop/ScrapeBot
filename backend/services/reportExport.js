@@ -4,6 +4,8 @@ import { autoTable } from "jspdf-autotable";
 import ExcelJS from "exceljs";
 import {
   dateText, SIGNATURE_FIELDS, unitTable, valueText, WEIGHT_ROWS, weightValue,
+  formatCorrectedValue, BKT_RSD_FORMULA, BKT_RSD_NOTE,
+  STANDARD2_WEIGHT_ROWS, SIMILARITY_FORMULA,
 } from "../../shared/reportLayout.js";
 
 const logoFile = new URL("../assets/logo.png", import.meta.url);
@@ -30,8 +32,17 @@ function bracketTable(report, rsd = false) {
   return {
     title: rsd ? "% RSD BKT STD" : "B.Standard Area",
     head: [rsd ? "% RSD BKT STD" : "AREA"],
-    body: (report.bracketingStandards ?? []).map(row => [valueText(rsd ? row.rsdPercent : row.area)]),
+    body: (report.bracketingStandards ?? []).map(row => [rsd ? formatCorrectedValue(row.rsdPercent) : valueText(row.area)]),
   };
+}
+function standard2Value(report,key) {
+  return key==="averageArea"?report.standard2?.averageArea:report.standard2?.weightsAndDilutions?.[key];
+}
+function standard2Table(report) {
+  const readings=report.standard2?.readings ?? [{inj:1},{inj:2}];
+  return {title:"STANDARD 2 AREA - Standard Solution-2",
+    head:[...readings.map(row=>"Inj " + row.inj),"Average","SIMILARITY FACTOR"],
+    body:[[...readings.map(row=>valueText(row.area)),valueText(report.standard2?.averageArea),valueText(report.similarityFactor)]]};
 }
 
 export async function createReportsPdf(reports) {
@@ -71,7 +82,8 @@ export async function createReportsPdf(reports) {
   }
   for (const report of reports) {
     const count = Math.max(report.timePoints?.length ?? 0, report.bracketingStandards?.length ?? 0, 1);
-    for (let start = 0; start < count; start += 10) {
+    // Leave space for both standards and the similarity formula on the first page.
+    for (let start = 0; start < count; start += 6) {
       page(report, start ? "Observations continued" : "Observations");
       let y = 36;
       if (!start) {
@@ -79,15 +91,22 @@ export async function createReportsPdf(reports) {
           ? [{content:row[0],styles:{fontStyle:"bold"}},{content:row[1],colSpan:3,styles:{fillColor:[224,224,224]}}]
           : row.map((value,column)=>({content:value,styles:column%2
             ? {fillColor:[224,224,224]} : {fontStyle:"bold"}})))},y);
-        y = table({title:"Weights and dilution details",body:WEIGHT_ROWS.map(row =>
+        y = table({title:"STANDARD 1 - Weights and dilution details",body:WEIGHT_ROWS.map(row =>
           row.flatMap(([key,label]) => [label,valueText(weightValue(report,key))])
         )}, y + 2);
         y = table(standardTable(report), y + 2, 12, 186, true);
+        y = table({title:"STANDARD 2 - Weights and dilution details",body:STANDARD2_WEIGHT_ROWS.map(row=>
+          row.flatMap(([key,label])=>[label,valueText(standard2Value(report,key))]))},y+2,12,186,true);
+        y = table(standard2Table(report),y+2,12,186,true);
+        doc.setFont("helvetica","normal").setFontSize(7);
+        // const similarity = doc.splitTextToSize(SIMILARITY_FORMULA,186);
+        // doc.text(similarity,12,y+5);
+        // y += 5 + similarity.length * 3;
       }
       const chunk = {
         ...report,
-        timePoints:(report.timePoints ?? []).slice(start,start+10),
-        bracketingStandards:(report.bracketingStandards ?? []).slice(start,start+10),
+        timePoints:(report.timePoints ?? []).slice(start,start+6),
+        bracketingStandards:(report.bracketingStandards ?? []).slice(start,start+6),
       };
       y += 3;
       const left = table(unitTable(chunk,"testAreas","TEST AREA (An)"), y, 12, 138, true);
@@ -95,7 +114,13 @@ export async function createReportsPdf(reports) {
       y = Math.max(left,right) + 8;
       doc.setFont("helvetica","normal").setFontSize(7);
       doc.text("Dn = An x Ws x V2 x Tv x V5 x P / (As x V1 x V3 x L x V4)",12,y);
-      y += 3;
+      y += 5;
+      const formula = doc.splitTextToSize(BKT_RSD_FORMULA,186);
+      doc.text(formula,12,y);
+      y += formula.length * 3 + 1;
+      // const note = doc.splitTextToSize(BKT_RSD_NOTE,186);
+      // doc.text(note,12,y);
+      // y += note.length * 3;
       table(unitTable(chunk,"drugDissolvedPercent","% DRUG DISSOLVED (Dn)"),y,12,138);
       table(bracketTable(chunk,true),y,163,35);
     }
@@ -170,7 +195,7 @@ export async function createReportsExcel(reports) {
       merged(row,1,2,label,true);merged(row,3,6,value,false,true);
       merged(row,7,8,label2,true);merged(row,9,11,value2,false,true);row++;
     }
-    merged(row++,1,11,"Weights and dilution details",true);
+    merged(row++,1,11,"STANDARD 1 - Weights and dilution details",true);
     for(const fields of WEIGHT_ROWS){
       for(const [fieldIndex,[key,label]] of fields.entries()){
         cell(row,fieldIndex*2+1,label,true);
@@ -183,6 +208,23 @@ export async function createReportsExcel(reports) {
     for(const [tableRow,values] of [std.head,...std.body].entries()){
       values.forEach((value,c)=>cell(row,c+1,value,tableRow===0,tableRow>0));row++;
     }
+    merged(row++,1,11,"STANDARD 2 - Weights and dilution details",true);
+    for(const fields of STANDARD2_WEIGHT_ROWS){
+      for(const [fieldIndex,[key,label]] of fields.entries()){
+        cell(row,fieldIndex*2+1,label,true);
+        cell(row,fieldIndex*2+2,standard2Value(report,key),false,true);
+      }
+      row++;
+    }
+    const std2=standard2Table(report);
+    merged(row++,1,11,std2.title,true);
+    for(const [tableRow,values] of [std2.head,...std2.body].entries()){
+      values.forEach((value,c)=>{
+        cell(row,c+1,value,tableRow===0,tableRow>0);
+        if(tableRow>0 && c===values.length-1) sheet.getCell(row,c+1).numFmt="0.00";
+      });row++;
+    }
+    // merged(row,1,11,SIMILARITY_FORMULA);sheet.getRow(row++).height=36;
     function leftTable(data,start,gray=false){
       merged(start,1,7,data.title,true);
       data.head.forEach((value,c)=>cell(start+1,c+1,value,true));
@@ -198,7 +240,7 @@ export async function createReportsExcel(reports) {
       merged(start+1,9,11,data.head[0],true);
       data.body.forEach((values,r)=>{
         merged(start+2+r,9,11,values[0],false,gray);
-        if(data.title.includes("RSD")) sheet.getCell(start+2+r,9).numFmt="0.00";
+        if(data.title.includes("RSD")) sheet.getCell(start+2+r,9).numFmt="0";
       });
       return start+2+data.body.length;
     }
@@ -206,6 +248,8 @@ export async function createReportsExcel(reports) {
     row=Math.max(leftTable(unitTable(report,"testAreas","TEST AREA (An)"),row,true),
       rightTable(bracketTable(report),row,true))+1;
     merged(row++,1,11,"Dn = An x Ws x V2 x Tv x V5 x P / (As x V1 x V3 x L x V4)");
+    merged(row,1,11,BKT_RSD_FORMULA);sheet.getRow(row++).height=36;
+    // merged(row,1,11,BKT_RSD_NOTE);sheet.getRow(row++).height=36;
     row=Math.max(leftTable(unitTable(report,"drugDissolvedPercent","% DRUG DISSOLVED (Dn)"),row),
       rightTable(bracketTable(report,true),row))+2;
     row=leftTable(unitTable(report,"correctionFactors","CORRECTION FACTORS"),row)+1;

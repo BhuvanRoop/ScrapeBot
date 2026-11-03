@@ -50,6 +50,7 @@ test("assay names are recognized without manufacturing a dissolution time point"
 function savedVariables(){
   return {_id:"1234567890abcdef12345678",filename:"naming.pdf",variables:[
     ...[100,110,120,130,140].map((area,index)=>({variable:"STD-1",inj:index+1,area:String(area)})),
+    ...[150,160].map((area,index)=>({variable:"STD-2",inj:index+1,area:String(area)})),
     {variable:"B.Standard -2",inj:1,area:"120"},{variable:"BKT STD-1",inj:1,area:"121"},
     {variable:"031-A-001-Initial-5MIN-1",inj:1,area:"10"},
     {variable:"031-A-001-1M-40C/75%RH-PVC/Aclar-5MIN-1",inj:1,area:"20"},
@@ -103,6 +104,7 @@ test("stability and pack survive validation/save and appear in separate Excel/PD
     const response=()=>({status(code){this.code=code;return this;},json(body){this.body=body;return this;}});
     for(const draft of drafts){
       draft.weightsAndDilutions={P:"96.6",Ws:"56.9",V1:"100",V2:"3",V3:"100",V4:"1",V5:"1",Tv:"900",L:"15"};
+      draft.standard2.weightsAndDilutions={P:"96.6",Ws:"56",V1:"100",V2:"5",V3:"50"};
       draft.analysedBy="Analyst";draft.checkedBy="Reviewer";
       const res=response();await createReport({body:{report:toReportPayload(draft)}},res);
       assert.equal(res.code,201,JSON.stringify(res.body));

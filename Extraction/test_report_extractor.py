@@ -288,6 +288,7 @@ class ExtractorLayoutTests(unittest.TestCase):
         self.assertEqual(rows[-1], {"variable": "030_A_016_RT_24hr_3", "inj": 1, "area": "1173950"})
         self.assertEqual([row["inj"] for row in rows if row["variable"] == "Standard_Solution_1"],
                          [1, 2, 3, 4, 5])
+        self.assertEqual([row["inj"] for row in rows if row["variable"] == "Standard_Solution_2"], [1, 2])
         self.assertEqual(sum(row["variable"].startswith("BKT_STD_") for row in rows), 9)
         self.assertEqual(sum(row["variable"].startswith(("1350518_RT_", "030_A_016_RT_"))
                              for row in rows), 54)

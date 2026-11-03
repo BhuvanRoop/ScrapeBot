@@ -1,34 +1,12 @@
 import {parseVariableName, sourceReportKey} from "../../shared/reportNames.js";
+import {averageStandardArea} from "../../shared/dissolution.js";
+export {averageStandardArea} from "../../shared/dissolution.js";
 const AREA_PATTERN = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?(?:[Ee][+-]?\d+)?$/;
-
-// Divide the sum by five using decimal integers, preserving AREA precision.
-export function averageStandardArea(readings) {
-  if (readings.length !== 5 ||
-    new Set(readings.map(row => Number(row.inj))).size !== 5 ||
-    readings.some(row => ![1, 2, 3, 4, 5].includes(Number(row.inj)))) return null;
-  const values = [];
-  for (const row of readings) {
-    const text = String(row.area ?? "").trim().replaceAll(",", "");
-    if (!AREA_PATTERN.test(text)) return null;
-    const [coefficient, exponentText = "0"] = text.split(/[Ee]/);
-    const exponent = Number(exponentText);
-    if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 1000) return null;
-    const [integer, fraction = ""] = coefficient.split(".");
-    values.push({ integer: BigInt(integer + fraction), scale: fraction.length - exponent });
-  }
-  const scale = Math.max(0, ...values.map(value => value.scale));
-  const sum = values.reduce((total, value) =>
-    total + value.integer * 10n ** BigInt(scale - value.scale), 0n);
-  // sum / 5 = sum * 2 / 10, which always has a finite decimal expansion.
-  const digits = (sum * 2n).toString().padStart(scale + 2, "0");
-  const split = digits.length - scale - 1;
-  const fraction = digits.slice(split).replace(/0+$/, "");
-  return digits.slice(0, split) + (fraction ? "." + fraction : "");
-}
 
 export function mapSavedVariables(saved, explicitOrder) {
   const batches = new Map();
   const standardReadings = [];
+  const standard2Readings = [];
   const bracketingStandards = [];
   const unmappedVariables = [];
 
@@ -54,8 +32,9 @@ export function mapSavedVariables(saved, explicitOrder) {
     }
     if (parsed?.kind === "standard") {
       if (parsed.number === 1) standardReadings.push(row);
+      else if (parsed.number === 2) standard2Readings.push(row);
       else unmappedVariables.push({
-        ...row, sourceIndex, reason: "Only Standard Solution-1 is used for calculation reports.",
+        ...row, sourceIndex, reason: "Only Standard Solution-1 and Standard Solution-2 are used for calculation reports.",
       });
       continue;
     }
@@ -102,6 +81,12 @@ export function mapSavedVariables(saved, explicitOrder) {
 
   bracketingStandards.sort((a, b) => a.number - b.number || a.inj - b.inj);
   standardReadings.sort((a, b) => a.inj - b.inj);
+  standard2Readings.sort((a, b) => a.inj - b.inj);
+  const standard2Slots = structuredClone(standard2Readings);
+  for (const inj of [1, 2]) {
+    if (!standard2Slots.some(row => row.inj === inj)) standard2Slots.push({variable:"Standard_Solution_2",inj,area:null});
+  }
+  standard2Slots.sort((a,b)=>a.inj-b.inj);
   const averageArea = averageStandardArea(standardReadings);
 
   const reports = sampleOrder.map((group, index) => {
@@ -109,6 +94,9 @@ export function mapSavedVariables(saved, explicitOrder) {
     const {batchNo,condition,pack} = batch;
     const issues = [];
     const warnings = [];
+    if (averageStandardArea(standard2Readings, 2) === null) warnings.push(
+      "Standard Solution-2 needs exactly two valid readings, injections 1 and 2. Complete or review the Standard 2 section before saving."
+    );
     if (!standardReadings.length) issues.push("Standard Solution-1 is missing. Supply its readings before saving.");
     if (new Set(standardReadings.map(row => row.inj)).size !== standardReadings.length) {
       issues.push("Standard Solution-1 has duplicate injection numbers.");
@@ -136,6 +124,8 @@ export function mapSavedVariables(saved, explicitOrder) {
       sourceVariablesId: String(saved._id),
       sampleNumber: index + 1, batchNo, sourceReportKey:group, condition, pack,
       standard: { readings: structuredClone(standardReadings), averageArea, rsdPercent: null },
+      standard2: {readings:structuredClone(standard2Slots),averageArea:averageStandardArea(standard2Readings,2),weightsAndDilutions:{}},
+      similarityFactor:null,
       bracketingStandards: structuredClone(bracketingStandards),
       timePoints, issues, warnings,
     };
@@ -145,7 +135,8 @@ export function mapSavedVariables(saved, explicitOrder) {
     extractedVariablesId: String(saved._id), filename: saved.filename,
     sampleCount: reports.length, sampleOrder:reports.map(report=>
       reports.filter(other=>other.batchNo===report.batchNo).length===1 ? report.batchNo : report.sourceReportKey),
-    availableStandards: [{ sampleNumber: 1, readings: structuredClone(standardReadings) }],
+    availableStandards: [{ sampleNumber: 1, readings: structuredClone(standardReadings) },
+      {sampleNumber:2,readings:structuredClone(standard2Readings)}],
     reports, unmappedVariables,
   };
 }

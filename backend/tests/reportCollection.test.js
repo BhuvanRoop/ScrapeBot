@@ -7,6 +7,7 @@ import {calculateReportDn} from "../../shared/dissolution.js";
 import {buildReportFilter,serializeReport} from "../services/reportQuery.js";
 import {createReportsPdf,createReportsExcel} from "../services/reportExport.js";
 import {getAllReports,getReportSuggestions,exportReportsPdf,exportReportsExcel} from "../controllers/reportCollectionControllers.js";
+import {BKT_RSD_FORMULA,BKT_RSD_NOTE} from "../../shared/reportLayout.js";
 
 function fixture(batch="030-A-011",product="Upadacitinib") {
   return calculateReportDn({
@@ -61,6 +62,7 @@ test("PDF and Excel contain full calculation sections including minute intervals
   record.checkedDate="2026-10-16";
   const pdf=await createReportsPdf([record]);
   assert.equal(pdf.subarray(0,4).toString(),"%PDF");
+  assert.ok(pdf.includes(Buffer.from("STDEV\\(S1, S2, S3, S4, S5, Bn\\)")));
   for(const date of ["14-10-2026","05-03-2027","15-10-2026","16-10-2026"]) {
     assert.ok(pdf.includes(Buffer.from(date)),date);
   }
@@ -76,6 +78,8 @@ test("PDF and Excel contain full calculation sections including minute intervals
   }
   assert.ok(values.includes("39.6"));
   assert.ok(values.includes("439618.2"));
+  assert.ok(values.includes(BKT_RSD_FORMULA));
+  assert.ok(values.includes(BKT_RSD_NOTE));
   for(const date of ["14-10-2026","05-03-2027","15-10-2026","16-10-2026"]) assert.ok(values.includes(date),date);
 });
 test("list and both exports apply the exact same active filters",async()=>{
@@ -143,7 +147,7 @@ test("existing saved reports recalculate all results for display and both downlo
   assert.equal(calculated.timePoints[0].correctedResults.minimum,"0");
   assert.equal(calculated.timePoints[0].correctedResults.maximum,"39.6");
   assert.equal(calculated.timePoints[0].correctedResults.rsdPercent,"244.95");
-  assert.equal(calculated.bracketingStandards[0].rsdPercent,"0.16");
+  assert.equal(calculated.bracketingStandards[0].rsdPercent,"0");
   assert.equal(point.correctedResults.units.unit1,"999"); // original unchanged
   const excel=response();await exportReportsExcel({query:{}},excel);
   const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(excel.body);
@@ -151,7 +155,7 @@ test("existing saved reports recalculate all results for display and both downlo
   assert.ok(cells.some(cell=>cell.value===0.44 && cell.numFmt==="0.000"));
   assert.ok(cells.some(cell=>cell.value===39.6 && cell.numFmt==="0"));
   assert.ok(cells.some(cell=>cell.value===6.6 && cell.numFmt==="0"));
-  assert.ok(cells.some(cell=>cell.value===0.16 && cell.numFmt==="0.00"));
+  assert.ok(cells.some(cell=>cell.value===0 && cell.numFmt==="0"));
   assert.ok(!cells.some(cell=>cell.value===999));
   const pdf=response();await exportReportsPdf({query:{}},pdf);
   assert.equal(pdf.code,200);

@@ -6,6 +6,11 @@ export const WEIGHT_ROWS = [
   [["P", "P"], ["Ws", "Ws mg"], ["V2", "V2 mL"], ["Tv", "Tv mL"], ["V5", "V5 mL"]],
   [["averageArea", "S.A."], ["V1", "V1 mL"], ["V3", "V3 mL"], ["L", "L mg"], ["V4", "V4 mL"]],
 ];
+export const STANDARD2_WEIGHT_ROWS = [
+  [["P", "P"], ["Ws", "Ws mg"], ["V2", "V2 mL"]],
+  [["averageArea", "S.A."], ["V1", "V1 mL"], ["V3", "V3 mL"]],
+];
+export const SIMILARITY_FORMULA = "Similarity factor = (Average AREA of STD-2 / Average AREA of STD-1) x (STD-1 weight in mg / STD-2 weight in mg)";
 export const SIGNATURE_FIELDS = [
   ["analysedBy", "Analysed by", "text"], ["checkedBy", "Checked by", "text"],
   ["analysedDate", "Analysed date", "date"], ["checkedDate", "Checked date", "date"],
@@ -13,6 +18,10 @@ export const SIGNATURE_FIELDS = [
 ];
 export const RESULT_KEYS = ["average", "minimum", "maximum", "rsdPercent"];
 export const RESULT_LABELS = ["AVG", "MIN", "MAX", "%RSD"];
+export const BKT_RSD_NUMERATOR = "STDEV(S1, S2, S3, S4, S5, Bn)";
+export const BKT_RSD_DENOMINATOR = "AVERAGE(S1, S2, S3, S4, S5, Bn)";
+export const BKT_RSD_FORMULA = `% RSD BKT STD = (${BKT_RSD_NUMERATOR} x 100 / ${BKT_RSD_DENOMINATOR})`;
+export const BKT_RSD_NOTE = "S1-S5: Standard Solution-1 AREAs; Bn: the individual bracket AREA. STDEV uses sample standard deviation (n - 1).";
 export function valueText(value) {
   if (value == null) return "";
   if (typeof value === "object" && "$numberDecimal" in value) return value.$numberDecimal;

@@ -12,6 +12,7 @@ export function toIsoDate(value) {
 }
 
 export function dateText(value) {
-  const iso = toIsoDate(value);
-  return iso ? iso.split("-").reverse().join("-") : String(value ?? "");
+  // const iso= new Date(value).toISOString().split("T")[0];
+  const iso = toIsoDate(value).split("-").reverse().join("-");
+  return iso ;
 }

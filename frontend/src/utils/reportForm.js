@@ -1,4 +1,4 @@
-import { calculateReportResults } from "../../../shared/dissolution.js";
+import { calculateReportResults, STANDARD2_FIELDS, averageStandardArea } from "../../../shared/dissolution.js";
 import { dateText, toIsoDate } from "../../../shared/dates.js";
 
 export const UNITS = [1, 2, 3, 4, 5, 6];
@@ -23,7 +23,7 @@ export function createReportForm(report) {
   const result = structuredClone(report);
   result.sourceBatchNo = report.sourceBatchNo ?? report.batchNo;
   for (const key of [
-    "organisationName", "organisationLocation", "product", "experimentNo", "pack",
+    "organisationName", "organisationLocation", "product", "experimentNo", "condition", "pack",
     "analysisDate", "wrsNo", "useBefore", "analysedBy", "analysedDate",
     "checkedBy", "checkedDate", "sheetNo", "sopNo",
   ]) result[key] = text(result[key]);
@@ -36,6 +36,12 @@ export function createReportForm(report) {
     readings: result.standard.readings.map(row => ({ ...row, area: text(row.area) })),
     averageArea: text(result.standard.averageArea),
     rsdPercent: text(result.standard.rsdPercent),
+  };
+  if (result.standard2) result.standard2 = {
+    ...result.standard2,
+    readings:(result.standard2.readings ?? []).map(row=>({...row,area:text(row.area)})),
+    averageArea:text(result.standard2.averageArea),
+    weightsAndDilutions:Object.fromEntries(STANDARD2_FIELDS.map(key=>[key,text(result.standard2.weightsAndDilutions?.[key])])),
   };
   result.bracketingStandards = result.bracketingStandards.map(row => ({
     ...row, area: text(row.area), rsdPercent: text(row.rsdPercent),
@@ -69,6 +75,8 @@ export function createReportForm(report) {
 
 export function recalculateForm(report) {
   const result = calculateReportResults(report);
+  result.similarityFactor = text(result.similarityFactor);
+  if (result.standard2) result.standard2.averageArea = text(result.standard2.averageArea);
   if (result.standard) result.standard.rsdPercent = text(result.standard.rsdPercent);
   for (const bracket of result.bracketingStandards ?? []) bracket.rsdPercent = text(bracket.rsdPercent);
   for (const point of result.timePoints) {
@@ -112,10 +120,16 @@ export function getReportProblems(report) {
   }
   for (const key of WEIGHT_FIELDS) checkPositive(report.weightsAndDilutions?.[key], key);
   checkPositive(report.standard?.averageArea, "S.A. / average standard AREA");
+  if (report.standard2) {
+    checkRows(report.standard2.readings ?? [], "Standard 2", true);
+    if (averageStandardArea(report.standard2.readings ?? [],2) === null) {
+      problems.push("Standard 2 needs exactly two valid readings, injections 1 and 2.");
+    }
+    for (const key of STANDARD2_FIELDS) checkPositive(report.standard2.weightsAndDilutions?.[key], "Standard 2 " + key);
+  }
   for (const [key, label] of [["analysedBy", "Analysed by"], ["checkedBy", "Checked by"]]) {
     if (typeof report[key] !== "string" || !report[key].trim()) problems.push(label + " is required.");
   }
-  if ((report.condition ?? "").includes(",")) problems.push("Separate different conditions into individual reports.");
   checkRows(report.standard.readings, "Standard", true);
   if (new Set(report.standard.readings.map(row => Number(row.inj))).size !== report.standard.readings.length) {
     problems.push("Standard injection numbers must be distinct.");
@@ -146,6 +160,8 @@ export function toReportPayload(form) {
   void warnings;
   void savedId;
   report.batchNo = text(report.batchNo).trim();
+  report.condition = text(report.condition).trim();
+  report.pack = text(report.pack).trim();
   report.sourceBatchNo = text(report.sourceBatchNo || form.batchNo).trim();
   report.analysedBy = text(report.analysedBy).trim();
   report.checkedBy = text(report.checkedBy).trim();
@@ -171,6 +187,12 @@ export function toReportPayload(form) {
     averageArea: areaValue(report.standard.averageArea),
     rsdPercent: areaValue(report.standard.rsdPercent),
   };
+  if (report.standard2) report.standard2 = {
+    readings:report.standard2.readings.map(reading),
+    averageArea:areaValue(report.standard2.averageArea),
+    weightsAndDilutions:decimalObject(report.standard2.weightsAndDilutions),
+  };
+  report.similarityFactor = areaValue(report.similarityFactor);
   report.bracketingStandards = report.bracketingStandards.map(row => ({
     ...reading(row), number: Number(row.number), rsdPercent: areaValue(row.rsdPercent),
   })).sort((a, b) => a.number - b.number || a.inj - b.inj);

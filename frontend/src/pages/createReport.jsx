@@ -199,7 +199,7 @@ export default function CreateReport() {
     <main className="create-reports">
       <div className="create-reports-heading">
         <div><h1>Create calculation reports</h1>
-          <p>One sheet per batch, stability condition and pack. Extracted readings, weights and dilution details, and both sign-off names are required.</p>
+          {/* <p>One sheet per batch, stability condition and pack. Extracted readings, weights and dilution details, and both sign-off names are required.</p> */}
         </div>
         <Link className="btn btn-secondary" to="/upload">Back to upload</Link>
       </div>

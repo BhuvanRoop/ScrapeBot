@@ -96,12 +96,29 @@ test("BKT sample RSD matches the exact Excel formulas for every individual brack
   const result=calculateReportDn(source);
   for (const [index,area] of brackets.entries()) {
     assert.ok(Math.abs(Number(calculateRsd([...standards,area],12))-excelRsd[index])<1e-12);
-    assert.equal(result.bracketingStandards[index].rsdPercent,excelRsd[index].toFixed(2));
+    assert.equal(result.bracketingStandards[index].rsdPercent,excelRsd[index].toFixed(0));
   }
   assert.equal(result.standard.rsdPercent,calculateRsd(standards));
   assert.equal(calculateRsd(["100","200"]),"47.14"); // sample, not population, SD
   assert.equal(calculateRsd(["0","0"]),null);
   assert.equal(calculateRsd(["100"]),null);
+});
+
+test("bracket RSD rounds once to whole numbers and updates the saved payload",()=>{
+  const source=report();
+  source.standard.readings=Array.from({length:5},(_,index)=>({variable:"STD-1",inj:index+1,area:"100"}));
+  const areas=["101.226","101.227","101.228","103.7","106.2"];
+  source.bracketingStandards=areas.map((area,index)=>({variable:"B.STD-"+(index+1),number:index+1,inj:1,area}));
+  const form=createReportForm(source);
+  // 101.227 produces 0.499898...; rounding to two places first would incorrectly yield 1.
+  assert.deepEqual(form.bracketingStandards.map(row=>row.rsdPercent),["0","0","1","2","3"]);
+  assert.deepEqual(toReportPayload(form).bracketingStandards.map(row=>row.rsdPercent),["0","0","1","2","3"]);
+  for(const [value,expected] of [["2.49","2"],["2.5","3"],["2.99","3"]]) {
+    assert.equal(formatCorrectedValue(value),expected);
+  }
+  form.bracketingStandards[0].area="101.228";
+  assert.equal(recalculateForm(form).bracketingStandards[0].rsdPercent,"1");
+  assert.equal(form.standard.rsdPercent,"0.00");
 });
 
 test("time/unit correction follows chronological minutes and hours and clears dependent results",()=>{
@@ -156,7 +173,7 @@ test("clearing standards or weights clears only calculations which need those va
   assert.equal(result.timePoints[0].correctedResults.units.unit1,"");
   assert.equal(result.bracketingStandards[0].rsdPercent,calculateRsd([
     ...source.standard.readings.map(row=>row.area),"440665",
-  ]));
+  ],0));
   result.standard.readings[0].area="";
   result=recalculateForm(result);
   assert.equal(result.standard.rsdPercent,"");

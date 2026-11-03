@@ -122,6 +122,18 @@ const weightsAndDilutionsSchema = new Schema(Object.fromEntries(
     field => [field, decimalField({ required: true, positive: true })]
   )
 ), { _id: false });
+const standard2Schema = new Schema({
+  readings: {
+    type:[standardReadingSchema], required:true, default:undefined,
+    validate:{validator:rows=>Array.isArray(rows) && rows.length===2 &&
+      new Set(rows.map(row=>row.inj)).size===2 && rows.every(row=>[1,2].includes(row.inj)),
+      message:"Standard Solution-2 requires exactly two readings, injections 1 and 2."},
+  },
+  averageArea:decimalField({required:true,positive:true}),
+  weightsAndDilutions:{type:new Schema(Object.fromEntries(
+    ["P","Ws","V1","V2","V3"].map(key=>[key,decimalField({required:true,positive:true})])
+  ),{_id:false}),required:true,default:undefined},
+},{_id:false});
 
 const reportSchema = new Schema({
   sourceVariablesId: { type: Schema.Types.ObjectId, ref: "Variables", required: false, index: true },
@@ -142,6 +154,9 @@ const reportSchema = new Schema({
   weightsAndDilutions: { type: weightsAndDilutionsSchema, required: true, default: undefined },
 
   standard: { type: standardSchema, required: true },
+  // Optional in the schema so historical reports remain readable; required for new submissions.
+  standard2:{type:standard2Schema,required:false,default:undefined},
+  similarityFactor:decimalField(),
   bracketingStandards: {
     type: [bracketSchema], required: true, default: undefined,
     validate: {
