@@ -316,9 +316,9 @@ test("report save recalculates Dn on the server and ignores a stale client perce
   assert.equal(inserted.timePoints[0].drugDissolvedPercent.unit1.toString(),"39.6");
   assert.equal(inserted.timePoints[0].drugDissolvedPercent.unit6,null);
   assert.equal(inserted.timePoints[0].correctionFactors.unit1.toString(),"0.440");
-  assert.equal(inserted.timePoints[0].correctedResults.units.unit1.toString(),"39.6");
-  assert.equal(inserted.timePoints[0].correctedResults.units.unit2.toString(),"36.5");
-  assert.ok(Math.abs(Number(inserted.timePoints[0].correctedResults.average.toString())-76.1/6)<1e-12);
+  assert.equal(inserted.timePoints[0].correctedResults.units.unit1.toString(),"40");
+  assert.equal(inserted.timePoints[0].correctedResults.units.unit2.toString(),"37");
+  assert.ok(Math.abs(Number(inserted.timePoints[0].correctedResults.average.toString())-77/6)<1e-12);
   assert.equal(inserted.timePoints[0].correctedResults.units.unit6.toString(),"0");
   assert.notEqual(inserted.bracketingStandards[0].rsdPercent?.toString(),"999");
 });

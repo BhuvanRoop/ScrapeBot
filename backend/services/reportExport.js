@@ -46,12 +46,18 @@ function standard2Table(report) {
 }
 
 export async function createReportsPdf(reports) {
-  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
   const image = await logo();
-  let firstPage = true;
+  const createDocument=()=>new jsPDF({unit:"mm",format:"a4",orientation:"portrait"});
+  const profiles=[
+    {fontSize:7,padding:1.2,minHeight:5},
+    {fontSize:7,padding:0.7,minHeight:4.3},
+    {fontSize:6.5,padding:0.45,minHeight:3.6},
+  ];
+  function drawReport(doc,report,profile,newPage=false) {
+  if(newPage)doc.addPage();
+  const firstPage=doc.getCurrentPageInfo().pageNumber;
+  let fits=true;
   function page(report, subtitle) {
-    if (!firstPage) doc.addPage();
-    firstPage = false;
     doc.setDrawColor(0);
     doc.rect(8, 8, 194, 281);
     doc.setFont("helvetica", "bold").setFontSize(9);
@@ -65,29 +71,29 @@ export async function createReportsPdf(reports) {
       doc.addImage(new Uint8Array(image), "PNG", 165, 12+(10-height)/2, 30, height);
     }
     doc.setFont("helvetica", "normal").setFontSize(7);
-    doc.text("Batch: " + valueText(report.batchNo) + " | " + subtitle, 12, 33);
+    const lines=doc.splitTextToSize("Batch: " + valueText(report.batchNo) + " | " + subtitle,186);
+    doc.text(lines,12,33);
+    return Math.max(36,33+lines.length*3);
   }
   function table(data, y, x = 12, width = 186, extracted = false) {
     doc.setFont("helvetica","bold").setFontSize(8);
-    doc.text(data.title ?? "", x, y + 3);
+    if(data.title)doc.text(data.title,x,y+3);
+    const pageBefore=doc.getCurrentPageInfo().pageNumber;
     autoTable(doc, {
-      startY: y + 5, margin: {left:x,right:210-x-width,bottom:12}, tableWidth:width,
+      startY: y + (data.title?5:0), margin: {left:x,right:210-x-width,bottom:12}, tableWidth:width,
       head: data.head?.length ? [data.head] : undefined, body:data.body,
       theme:"grid",
-      styles:{fontSize:7,cellPadding:1.2,lineColor:0,lineWidth:0.15,textColor:0,minCellHeight:5,halign:"center"},
+      pageBreak:"avoid",rowPageBreak:"avoid",
+      styles:{fontSize:profile.fontSize,cellPadding:{vertical:profile.padding,horizontal:1},
+        lineColor:0,lineWidth:0.15,textColor:0,minCellHeight:profile.minHeight,halign:"center"},
       headStyles:{fillColor:255,textColor:0,fontStyle:"bold"},
       bodyStyles:{fillColor:extracted ? [224,224,224] : 255},
     });
+    if(doc.getCurrentPageInfo().pageNumber!==pageBefore || doc.lastAutoTable.finalY>285)fits=false;
     return doc.lastAutoTable.finalY;
   }
-  for (const report of reports) {
-    const count = Math.max(report.timePoints?.length ?? 0, report.bracketingStandards?.length ?? 0, 1);
-    // Leave space for both standards and the similarity formula on the first page.
-    for (let start = 0; start < count; start += 6) {
-      page(report, start ? "Observations continued" : "Observations");
-      let y = 36;
-      if (!start) {
-        y = table({body:metadata(report).map((row,index)=>index===2
+      let y=page(report,"Observations");
+      y = table({body:metadata(report).map((row,index)=>index===2
           ? [{content:row[0],styles:{fontStyle:"bold"}},{content:row[1],colSpan:3,styles:{fillColor:[224,224,224]}}]
           : row.map((value,column)=>({content:value,styles:column%2
             ? {fillColor:[224,224,224]} : {fontStyle:"bold"}})))},y);
@@ -102,15 +108,9 @@ export async function createReportsPdf(reports) {
         // const similarity = doc.splitTextToSize(SIMILARITY_FORMULA,186);
         // doc.text(similarity,12,y+5);
         // y += 5 + similarity.length * 3;
-      }
-      const chunk = {
-        ...report,
-        timePoints:(report.timePoints ?? []).slice(start,start+6),
-        bracketingStandards:(report.bracketingStandards ?? []).slice(start,start+6),
-      };
       y += 3;
-      const left = table(unitTable(chunk,"testAreas","TEST AREA (An)"), y, 12, 138, true);
-      const right = table(bracketTable(chunk), y, 163, 35, true);
+      const left = table(unitTable(report,"testAreas","TEST AREA (An)"), y, 12, 138, true);
+      const right = table(bracketTable(report), y, 163, 35, true);
       y = Math.max(left,right) + 8;
       doc.setFont("helvetica","normal").setFontSize(7);
       doc.text("Dn = An x Ws x V2 x Tv x V5 x P / (As x V1 x V3 x L x V4)",12,y);
@@ -121,22 +121,33 @@ export async function createReportsPdf(reports) {
       // const note = doc.splitTextToSize(BKT_RSD_NOTE,186);
       // doc.text(note,12,y);
       // y += note.length * 3;
-      table(unitTable(chunk,"drugDissolvedPercent","% DRUG DISSOLVED (Dn)"),y,12,138);
-      table(bracketTable(chunk,true),y,163,35);
-    }
-    for (let start = 0; start < Math.max(report.timePoints?.length ?? 0, 1); start += 15) {
-      page(report, start ? "Corrected results continued" : "Correction factors and corrected results");
-      const chunk = {...report,timePoints:(report.timePoints ?? []).slice(start,start+15)};
-      let y = table(unitTable(chunk,"correctionFactors","CORRECTION FACTORS"),38);
-      y = table(unitTable(chunk,"correctedResults","CORRECTED RESULTS",true),y+6);
-      if (start + 15 >= (report.timePoints?.length ?? 0)) {
+      table(unitTable(report,"drugDissolvedPercent","% DRUG DISSOLVED (Dn)"),y,12,138);
+      table(bracketTable(report,true),y,163,35);
+      if(doc.getCurrentPageInfo().pageNumber!==firstPage)fits=false;
+
+      doc.addPage();
+      y=page(report,"Correction factors and corrected results");
+      y = table(unitTable(report,"correctionFactors","CORRECTION FACTORS"),y+2);
+      y = table(unitTable(report,"correctedResults","CORRECTED RESULTS",true),y+6);
         table({title:"Sign-off",body:[
           [SIGNATURE_FIELDS[0],SIGNATURE_FIELDS[1]],
           [SIGNATURE_FIELDS[2],SIGNATURE_FIELDS[3]],
           [SIGNATURE_FIELDS[4],SIGNATURE_FIELDS[5]],
         ].map(fields=>fields.flatMap(([key,label,type])=>[label,type==="date"?dateText(report[key]):valueText(report[key])]))},y+8);
-      }
+      return fits && doc.getCurrentPageInfo().pageNumber===firstPage+1;
+  }
+  // Measure complete reports before drawing the final PDF. Tighten row padding
+  // only when necessary; never split time-point tables or discard readings.
+  const layouts=reports.map(report=>{
+    for(const profile of profiles){
+      if(drawReport(createDocument(),report,profile))return profile;
     }
+    throw Object.assign(new Error("Report "+valueText(report.batchNo)+
+      " has more content than can fit legibly on two A4 pages. Reduce long metadata or use the Excel export."),{status:422});
+  });
+  const doc=createDocument();
+  for(const [index,report] of reports.entries()){
+    drawReport(doc,report,layouts[index],index>0);
   }
   return Buffer.from(doc.output("arraybuffer"));
 }
@@ -259,8 +270,8 @@ export async function createReportsExcel(reports) {
     corrected.body.forEach(values=>{
       values.forEach((value,c)=>{
         cell(row,c+1,value);
-        // Calculated cells need numeric underlying fractions, unlike raw AREA
-        // strings whose precision excelValue deliberately preserves.
+        // Store rounded corrected units and their numeric statistics. Raw AREA
+        // strings keep their original precision through excelValue.
         if(c>=1 && value!=="" && Number.isFinite(Number(value)))sheet.getCell(row,c+1).value=Number(value);
         if(c>=1 && c<=9)sheet.getCell(row,c+1).numFmt="0";
         if(c===10)sheet.getCell(row,c+1).numFmt="0.00";

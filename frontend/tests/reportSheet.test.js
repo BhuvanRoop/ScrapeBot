@@ -7,6 +7,7 @@ import React from "react";
 import {renderToStaticMarkup} from "react-dom/server";
 import {createServer} from "vite";
 import react from "@vitejs/plugin-react";
+import {dateText} from "../../shared/dates.js";
 
 let server,ReportSheet,DateInput;
 before(async()=>{
@@ -34,16 +35,34 @@ test("all four editable report dates are text controls displaying DD-MM-YYYY",()
     assert.ok(input.includes(`value="${value}"`),input);
     assert.ok(input.includes('placeholder="DD-MM-YYYY"'),input);
   }
-  assert.ok(!html.includes('type="date"'));
+  const calendar=inputs(html).find(input=>input.includes('aria-label="Analysis date calendar"'));
+  assert.ok(calendar.includes('type="date"'));
+  assert.ok(calendar.includes('value="2026-11-03"'));
 });
 
-test("date control cannot revert to native date mode and preserves partial edits and optional blanks",()=>{
+test("visible dates preserve partial edits while the calendar always receives a valid ISO value",()=>{
   for(const [value,expected] of [["2026-11-03","03-11-2026"],["03-11-","03-11-"],["",""]]){
     const html=render(DateInput,{type:"date",value,onChange:()=>{}});
     assert.ok(html.includes('type="text"'));
     assert.ok(html.includes(`value="${expected}"`));
-    assert.ok(!html.includes('type="date"'));
+    const calendar=inputs(html).find(input=>input.includes('type="date"'));
+    assert.ok(calendar.includes(`value="${value === "2026-11-03" ? value : ""}"`));
   }
+});
+
+test("calendar selection stays visible after the controlled input rerenders and can be cleared",()=>{
+  let selected="";
+  const onChange=event=>{selected=dateText(event.target.value);};
+  const control=DateInput({value:selected,onChange,"aria-label":"Analysis date"});
+  const calendar=control.props.children[1].props.children[1];
+  calendar.props.onChange({target:{value:"2026-11-25"}});
+  assert.equal(selected,"25-11-2026");
+  const rendered=render(DateInput,{value:selected,onChange,"aria-label":"Analysis date"});
+  const fields=inputs(rendered);
+  assert.ok(fields.find(input=>input.includes('type="text"')).includes('value="25-11-2026"'));
+  assert.ok(fields.find(input=>input.includes('type="date"')).includes('value="2026-11-25"'));
+  calendar.props.onChange({target:{value:""}});
+  assert.equal(selected,"");
 });
 
 test("Pack is editable and saved report presentation shows the reviewed value including a cleared value",()=>{

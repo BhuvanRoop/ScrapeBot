@@ -43,19 +43,23 @@ export function dnInputsReady(report) {
 }
 // Factors of 100 in the sheet's numerator and denominator cancel.
 // Dn = An * Ws * V2 * Tv * V5 * P / (As * V1 * V3 * L * V4).
-// Round only the final value to the sheet's one-decimal format.
-export function calculateDn(area, average, weights, places = 1) {
+// Keep the exact ratio for dependent calculations; round Dn only for display.
+function dnFraction(area, average, weights) {
   const numerator = [area, weights?.Ws, weights?.V2, weights?.Tv, weights?.V5, weights?.P].map(decimal);
   const denominator = [average, weights?.V1, weights?.V3, weights?.L, weights?.V4].map(decimal);
   if (numerator.some(value => !value) || denominator.some(value => !value || value.integer <= 0n) ||
     numerator.slice(1).some(value => value.integer <= 0n)) return null;
   let top = numerator.reduce((total, value) => total * value.integer, 1n);
   let bottom = denominator.reduce((total, value) => total * value.integer, 1n);
-  const power = places + denominator.reduce((total, value) => total + value.scale, 0) -
+  const power = denominator.reduce((total, value) => total + value.scale, 0) -
     numerator.reduce((total, value) => total + value.scale, 0);
   if (power >= 0) top *= 10n ** BigInt(power);
   else bottom *= 10n ** BigInt(-power);
-  return decimalText((top + bottom / 2n) / bottom, places, true);
+  return {top,bottom};
+}
+export function calculateDn(area, average, weights, places = 1) {
+  const value = dnFraction(area,average,weights);
+  return value ? rounded(value,places) : null;
 }
 function fraction(value) {
   const parsed = decimal(value);
@@ -73,7 +77,10 @@ function rounded(value, places = 0) {
   return decimalText((2n * top + value.bottom) / (2n * value.bottom), places, true);
 }
 function correction(dn, tv) {
-  const amount = fraction(dn), volume = fraction(tv);
+  return correctionFraction(fraction(dn),tv);
+}
+function correctionFraction(amount, tv) {
+  const volume = fraction(tv);
   if (!amount || !volume || volume.top <= 0n) return null;
   return { top: amount.top * 10n * volume.bottom, bottom: amount.bottom * volume.top };
 }
@@ -82,22 +89,24 @@ export function calculateCorrectionFactor(dn, tv) {
   return value ? rounded(value, 3) : null;
 }
 export function calculateCorrectedResult(dn, earlierDn = [], tv, places = 0) {
-  const current = fraction(dn);
+  const value = correctedFraction(fraction(dn),earlierDn.map(fraction),tv);
+  if (!value) return null;
+  const text = rounded(value, places);
+  return places ? text.replace(/\.?0+$/, "") : text;
+}
+function correctedFraction(current, earlierDn, tv) {
   if (!current) return null;
   let total = { top: 0n, bottom: 1n };
-  for (const previous of earlierDn) {
-    const value = fraction(previous);
+  for (const value of earlierDn) {
     if (!value) return null;
     total = add(total, value);
   }
-  // Keep fractional values for Excel-style downstream statistics. Only the
-  // display rounds to an integer; the caller supplies the worksheet references.
+  // Add each earlier withdrawal correction once, using full-precision Dn.
   const volume = fraction(tv);
   const previousCorrection = !earlierDn.length ? total : volume?.top > 0n
     ? { top: total.top * 10n * volume.bottom, bottom: total.bottom * volume.top } : null;
   if (!previousCorrection) return null;
-  const value = rounded(add(current, previousCorrection), places);
-  return places ? value.replace(/\.?0+$/, "") : value;
+  return add(current, previousCorrection);
 }
 export function formatCorrectedValue(value) {
   const parsed = fraction(value);
@@ -122,8 +131,8 @@ export function calculateRsd(values = [], places = 2) {
 }
 function resultStatistics(point) {
   const values = UNIT_NUMBERS.map(unit => point.correctedResults.units["unit" + unit]);
-  // In the supplied workbook blank Dn references become zero in the corrected
-  // table. AVERAGE/MIN/MAX/STDEV include all six unrounded corrected cells.
+  // Source formulas ROUND each corrected unit before AVERAGE/MIN/MAX/STDEV.
+  // Blank unit references become zero, and all six cells participate.
   if (values.some(value => value == null)) {
     return { average: null, minimum: null, maximum: null, rsdPercent: null };
   }
@@ -162,17 +171,22 @@ export function calculateReportResults(report) {
     bracket.rsdPercent = completeStandards && area?.integer > 0n
       ? calculateRsd([...standardAreas, bracket.area], 0) : null;
   }
+  const exactDn = new Map();
   for (const point of result.timePoints ?? []) {
     const areas = point.readings ? Object.fromEntries(UNIT_NUMBERS.map(unit => {
       const rows = point.readings.filter(row => Number(row.unit) === unit);
       return ["unit" + unit, rows.length === 1 ? rows[0].area : null];
     })) : point.testAreas ?? {};
+    const raw = Object.fromEntries(UNIT_NUMBERS.map(unit=>["unit"+unit,
+      dnFraction(areas["unit"+unit],result.standard?.averageArea,result.weightsAndDilutions)]));
+    exactDn.set(point,raw);
     point.drugDissolvedPercent = Object.fromEntries(UNIT_NUMBERS.map(unit => [
-      "unit" + unit, calculateDn(areas["unit" + unit], result.standard?.averageArea, result.weightsAndDilutions),
+      "unit" + unit, raw["unit"+unit] ? rounded(raw["unit"+unit],1) : null,
     ]));
-    point.correctionFactors = Object.fromEntries(UNIT_NUMBERS.map(unit => [
-      "unit" + unit, calculateCorrectionFactor(point.drugDissolvedPercent["unit" + unit], result.weightsAndDilutions?.Tv),
-    ]));
+    point.correctionFactors = Object.fromEntries(UNIT_NUMBERS.map(unit => {
+      const factor=correctionFraction(raw["unit"+unit],result.weightsAndDilutions?.Tv);
+      return ["unit"+unit,factor ? rounded(factor,3) : null];
+    }));
   }
   const ordered = [...(result.timePoints ?? [])].sort((a, b) => minutes(a) - minutes(b));
   const ready = dnInputsReady(result);
@@ -181,18 +195,16 @@ export function calculateReportResults(report) {
       : point.testAreas?.["unit" + unit] != null && String(point.testAreas["unit" + unit]).trim() !== "";
   }
   function worksheetDn(point, unit) {
-    return hasUnit(point, unit) ? point.drugDissolvedPercent["unit" + unit] : "0";
+    return hasUnit(point, unit) ? exactDn.get(point)["unit" + unit] : {top:0n,bottom:1n};
   }
   for (const [index, point] of ordered.entries()) {
     const earlier = ordered.slice(0, index);
-    // Match B53:D53 on sheet 030-A-012, including its second B39:D39
-    // (4-hour) reference. Duration checks also cover 240/1440-minute labels.
-    if (minutes(point) === 1440) earlier.push(...earlier.filter(previous => minutes(previous) === 240));
     const hasResult = ready && Object.values(point.drugDissolvedPercent).some(value => value != null);
-    point.correctedResults = { units: Object.fromEntries(UNIT_NUMBERS.map(unit => [
-      "unit" + unit, hasResult ? calculateCorrectedResult(worksheetDn(point, unit),
-        earlier.map(previous => worksheetDn(previous, unit)), result.weightsAndDilutions?.Tv, 18) : null,
-    ])) };
+    point.correctedResults = {units:Object.fromEntries(UNIT_NUMBERS.map(unit=>{
+      const corrected=hasResult ? correctedFraction(worksheetDn(point,unit),
+        earlier.map(previous=>worksheetDn(previous,unit)),result.weightsAndDilutions?.Tv) : null;
+      return ["unit"+unit,corrected ? rounded(corrected) : null];
+    }))};
     Object.assign(point.correctedResults, resultStatistics(point));
   }
   return result;

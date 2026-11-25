@@ -16,7 +16,7 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
     if (options.type === "date") return <DateInput aria-label={label} value={value}
       required={Boolean(options.required)} 
       type={options.type ?? "date"}
-      onChange={event=>onChange(path,event.target.value)} />;
+      onChange={event=>onChange(path,dateText(event.target.value))} />;
     return <input aria-label={label} type={options.type ?? "text"}
       value={text} inputMode={options.decimal ? "decimal" : undefined}
       required={Boolean(options.required)} readOnly={Boolean(options.readOnly)}
@@ -192,8 +192,8 @@ export default function ReportSheet({ report, editable = false, onChange = () =>
       {/* <p className="sheet-calculation-note">{BKT_RSD_NOTE} Round to a whole number: below .5 down, .5 and above up.</p> */}
       {/* {editable && <p className="sheet-calculation-note">
         Correction factor = Dn × 10 / Tv. Corrected result = current Dn plus all earlier factors for that unit,
-        displayed as a whole number (.5 rounds up). Statistics use unrounded values across all six units;
-        unused units count as zero. The 24-hour result repeats the 4-hour factor, matching the supplied Excel sheet.
+        rounded to a whole number (.5 rounds up). Corrections use unrounded Dn and include each earlier withdrawal once.
+        Statistics use all six rounded corrected units; unused units count as zero.
       </p>} */}
       {units("CORRECTION FACTORS","correctionFactors",false,true)}
       {units("CORRECTED RESULTS","correctedResults",true,true)}

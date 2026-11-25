@@ -48,16 +48,16 @@ with labels parsed from the extraction when saving or reading a saved report.
 `calculateReportResults` also calculates correction factors (`Dn * 10 / Tv`,
 using the workbook's 10 mL withdrawal), and corrected results (current Dn plus
 each earlier time point's correction for the same unit). Time points are compared
-chronologically across minutes and hours. The first corrected result is Dn with
-no earlier correction. To match sheet `030-A-012` exactly, the 24-hour row includes
-the 4-hour correction twice, as written in B53:D53. The same durations expressed
-in minutes use the same references.
+chronologically across minutes and hours. Exact Dn ratios feed every correction;
+the one-decimal Dn text and three-decimal factor text are display values only.
+Each earlier withdrawal is included once, including at 24 hours. The first
+corrected result is the unrounded Dn rounded to a whole number.
 
-Corrected values retain 18 decimal places of precision for calculation/storage;
-units, AVG, MIN and MAX display whole numbers with half-up rounding, like Excel's
-`0` number format. %RSD displays two decimals. Excel exports retain the underlying
-fractional values, with the same cell number formats. AVG/MIN/MAX/sample %RSD use
-all six **unrounded** corrected cells. Unused unit references produce zero, exactly
+Corrected unit values are explicitly rounded half-up to whole numbers before
+calculation/storage, matching `ROUND(Dn + earlier corrections, 0)` in the actual
+source workbook (Sheet1, C72:H77). AVG/MIN/MAX/sample %RSD use those six rounded
+unit values. AVG retains its fractional mean and displays a whole number; %RSD
+displays two decimals. Excel exports store the same values. Unused unit references produce zero, exactly
 as the workbook's formulas do, and participate in those statistics. The raw test
 AREA and Dn cells for unused units stay blank. Missing necessary inputs for a
 measured unit keep dependent calculations blank rather than becoming zero.
@@ -72,6 +72,11 @@ two decimals. Missing required readings leave bracket %RSD blank. The bracket
 formula and definitions are displayed with the Dn formula and included in exports.
 
 `reportLayout.js` provides field names and table definitions used by the report
-display and PDF/Excel exports. Each Excel report occupies its own worksheet; PDF
-reports include observation and corrected-result pages. Export endpoints apply
+display and PDF/Excel exports. Each Excel report occupies its own worksheet.
+Each PDF report occupies two A4 pages: page 1 includes both standards and all
+time points in the Test AREA and Dn tables; page 2 includes all correction
+factors, corrected results and sign-off. The exporter measures the complete
+layout and tightens row spacing when needed instead of splitting after a fixed
+number of rows. Content that cannot fit readably is rejected rather than
+truncated. Export endpoints apply
 the same product, batch and analysis-date filter as the report list.

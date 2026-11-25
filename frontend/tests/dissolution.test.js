@@ -128,8 +128,8 @@ test("time/unit correction follows chronological minutes and hours and clears de
     {...structuredClone(source.timePoints[0]),timeValue:15,timeUnit:"minutes",timeHours:0.25},
   ];
   let result=calculateReportDn(source);
-  assert.equal(result.timePoints[0].correctedResults.units.unit1,"40.04");
-  assert.equal(result.timePoints[1].correctedResults.units.unit1,"39.6");
+  assert.equal(result.timePoints[0].correctedResults.units.unit1,"40");
+  assert.equal(result.timePoints[1].correctedResults.units.unit1,"40");
   assert.equal(formatCorrectedValue(result.timePoints[1].correctedResults.units.unit1),"40");
   assert.equal(result.timePoints[0].correctedResults.units.unit2,"0");
   source.timePoints[1].readings[0].area="";
@@ -140,7 +140,7 @@ test("time/unit correction follows chronological minutes and hours and clears de
   assert.equal(result.timePoints[0].correctedResults.average,null);
 });
 
-test("corrected statistics retain fractional values and include all six cells as the workbook does",()=>{
+test("corrected statistics use explicitly rounded units and include all six source cells",()=>{
   const source=report();
   source.standard.readings=Array.from({length:5},(_,i)=>({inj:i+1,area:"900"}));
   source.weightsAndDilutions={P:"1",Ws:"1",V1:"1",V2:"1",V3:"1",V4:"1",V5:"1",Tv:"900",L:"1"};
@@ -148,24 +148,24 @@ test("corrected statistics retain fractional values and include all six cells as
     {timeValue:2,timeUnit:"hours",readings:["28.4","29.5","30"].map((area,i)=>({unit:i+1,area}))}];
   const result=calculateReportDn(source);
   assert.deepEqual(result.timePoints[0].correctedResults.units,
-    {unit1:"19",unit2:"19.2",unit3:"19.3",unit4:"0",unit5:"0",unit6:"0"});
+    {unit1:"19",unit2:"19",unit3:"19",unit4:"0",unit5:"0",unit6:"0"});
   assert.equal(formatCorrectedValue(result.timePoints[0].correctedResults.average),"10");
   assert.equal(result.timePoints[0].correctedResults.minimum,"0");
-  assert.equal(result.timePoints[0].correctedResults.maximum,"19.3");
-  assert.equal(result.timePoints[0].correctedResults.rsdPercent,"109.55");
+  assert.equal(result.timePoints[0].correctedResults.maximum,"19");
+  assert.equal(result.timePoints[0].correctedResults.rsdPercent,"109.54");
   assert.equal(formatCorrectedValue(result.timePoints[1].correctedResults.units.unit1),"29");
   assert.equal(formatCorrectedValue(result.timePoints[1].correctedResults.average),"15");
   assert.equal(result.timePoints[1].correctedResults.minimum,"0");
   assert.equal(formatCorrectedValue(result.timePoints[1].correctedResults.maximum),"30");
-  assert.equal(result.timePoints[1].correctedResults.rsdPercent,"109.60");
+  assert.equal(result.timePoints[1].correctedResults.rsdPercent,"109.57");
 });
 
 test("clearing standards or weights clears only calculations which need those values",()=>{
   const source=report();
   const form=createReportForm(source);
   assert.equal(form.timePoints[0].correctionFactors.unit1,"0.440");
-  assert.equal(form.timePoints[0].correctedResults.units.unit1,"39.6");
-  assert.equal(form.timePoints[0].correctedResults.average,"6.6");
+  assert.equal(form.timePoints[0].correctedResults.units.unit1,"40");
+  assert.equal(form.timePoints[0].correctedResults.average,"6.666666666666666667");
   assert.equal(form.timePoints[0].correctedResults.rsdPercent,"244.95");
   form.weightsAndDilutions.Tv="";
   let result=recalculateForm(form);
