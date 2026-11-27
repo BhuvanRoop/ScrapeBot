@@ -8,6 +8,8 @@ import {
 } from "../utils/reportForm.js";
 import "./createReport.css";
 import ReportSheet from "../components/ReportSheet.jsx";
+import AssayMappingEditor from "../components/AssayMappingEditor.jsx";
+import {addAssayDraft,moveAssayReading,removeAssayDraft} from "../utils/assayMapping.js";
 import {extractionFullySubmitted} from "../../../shared/dissolution.js";
 import {reportKey,reportLabel} from "../../../shared/reportNames.js";
 import {
@@ -53,6 +55,8 @@ export default function CreateReport() {
         if (active) {
           setData({
             ...response.data, key: requestKey, error: "",
+            assayTemplate:response.data.reportType==="assay"?response.data.reports[0]:null,
+            unassignedAssayReadings:[],
             reports: response.data.reports.map(report => createReportForm({
               ...report,
               organisationName: report.organisationName || "CONCRESCO PHARMA TECH PVT LTD",
@@ -84,7 +88,7 @@ export default function CreateReport() {
   useEffect(() => {
     if (data.key === requestKey && !data.error && !deleting &&
       !Object.values(saving).some(Boolean) && extractionFullySubmitted(data.reports)) {
-      navigate("/reports", {replace:true});
+      navigate(data.reportType==="assay"?"/reports?reportType=assay":"/reports", {replace:true});
     }
   }, [data, requestKey, saving, deleting, navigate]);
 
@@ -100,9 +104,19 @@ export default function CreateReport() {
   }
 
   function changeSheet(index, path, value) {
+    if(reports[index].reportType==="assay" && path[0]==="components" && ["standard","standard2","brackets"].includes(path[2])){
+      if(reports.some(r=>r.savedId)){toast.error("Delete saved assay reports before editing their shared standards.");return;}
+      const component=reports[index].components[path[1]].name;
+      setData(previous=>({...previous,reports:previous.reports.map(r=>{
+        if(r.reportType!=="assay")return r;
+        const next=structuredClone(r),c=next.components.find(c=>c.name===component);
+        let object=c;for(const k of path.slice(2,-1))object=object[k];object[path.at(-1)]=value;
+        return recalculateForm(next);
+      })}));return;
+    }
     if (path.length === 1 && path[0] === "batchNo" && value.trim() &&
       reports.some((report, otherIndex) => otherIndex !== index && report.batchNo.trim() === value.trim() &&
-        (report.condition ?? "") === (reports[index].condition ?? "") && (report.pack ?? "") === (reports[index].pack ?? ""))) {
+        (reports[index].reportType==="assay" || ((report.condition ?? "") === (reports[index].condition ?? "") && (report.pack ?? "") === (reports[index].pack ?? ""))))) {
       toast.error("That batch already has a report. Use the common mapping editor to move its readings.");
       return;
     }
@@ -183,7 +197,7 @@ export default function CreateReport() {
       });
       setData(previous => previous.key === requestKey ? {
         ...previous,
-        ...removeBatchReport(previous.reports, previous.unassignedReadings ?? [], reportKey(report)),
+        ...(report.reportType==="assay"?{...removeAssayDraft(previous.reports,previous.unassignedAssayReadings??[],reportKey(report)),assayTemplate:report}:removeBatchReport(previous.reports, previous.unassignedReadings ?? [], reportKey(report))),
       } : previous);
       setSaveErrors(previous => ({ ...previous, [reportKey(report)]: "" }));
       toast.success("Report deleted for batch " + report.batchNo);
@@ -214,7 +228,7 @@ export default function CreateReport() {
       </>}
       {!loading && !data.error && id && data.key === requestKey && !reports.length &&
         <p role="status">{data.sampleCount > 0
-          ? "No batch reports remain. Reload the page to restore drafts from the original extraction."
+          ? data.reportType==="assay"?"No batch reports remain. Create a new assay report below and map the retained readings to it.":"No batch reports remain. Reload the page to restore drafts from the original extraction."
           : "No batch readings matched the report naming rules."}</p>}
       {!loading && data.unmappedVariables?.length > 0 &&
         <details className="sheet-notice">
@@ -239,16 +253,16 @@ export default function CreateReport() {
               {deleting === key ? "Deleting..." : "Delete report"}
             </button>
           </div>
-          {report.warnings?.length > 0 && <div className="sheet-notice" role="status">
+          {/* {report.warnings?.length > 0 && <div className="sheet-notice" role="status">
             <strong>Warnings — saving is allowed</strong>
             <ul>{report.warnings.map((warning, warningIndex) => <li key={warningIndex}>{warning}</li>)}</ul>
-          </div>}
+          </div>} */}
           {problems.length > 0 && <div className="sheet-notice" role="status">
             <strong>Review before saving</strong>
             <ul>{problems.map((problem, issueIndex) => <li key={issueIndex}>{problem}</li>)}</ul>
           </div>}
           <fieldset className="sheet-fields" disabled={Boolean(saving[key] || report.savedId || deleting)}>
-            <ReportSheet report={report} editable onChange={(path,value) => changeSheet(index,path,value)} />
+            <ReportSheet report={report} editable standardsLocked={reports.some(r=>r.reportType==="assay"&&r.savedId)} onChange={(path,value) => changeSheet(index,path,value)} />
           </fieldset>
           {saveErrors[key] && <p className="sheet-notice" role="alert">{saveErrors[key]}</p>}
           <div className="report-submit">
@@ -259,6 +273,14 @@ export default function CreateReport() {
           </div>
         </form>;
       })}
+      {data.reportType==="assay" && <AssayMappingEditor reports={reports} template={data.assayTemplate}
+        unassigned={data.unassignedAssayReadings??[]} busy={busy}
+        onAdd={batch=>{try{const next=addAssayDraft(reports,batch,crypto.randomUUID(),data.assayTemplate);setData(p=>({...p,reports:next}));setSaveErrors({});}catch(e){toast.error(e.message);}}}
+        onApply={changes=>{try{
+          let state={reports,unassignedAssayReadings:data.unassignedAssayReadings??[]};
+          for(const c of changes)state=moveAssayReading(state.reports,state.unassignedAssayReadings,c.id,c.target,c.test,c.component,c.area);
+          setData(p=>({...p,...state}));setSaveErrors({});
+        }catch(e){toast.error(e.message);}}}/>}
       {mappingRows.length > 0 && <section className="common-mapping-editor" aria-label="Common variable mapping">
         <h2>Review and map variables for all batches</h2>
         {/* <p>Select the correct batch for each reading. Its original variable name is kept for reference.

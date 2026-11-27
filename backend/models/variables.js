@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 const varSchema = new mongoose.Schema({
+  component: {type:String,required:false,trim:true},
   variable: { type: String, required: true },
   inj: { type: String, required: true },
   area: { type: String, required: true },
@@ -9,6 +10,10 @@ const varSchema = new mongoose.Schema({
 
 const varsSchema= new mongoose.Schema({
   filename:{ type: String, required: true, unique: true },
+  reportType:{type:String,enum:["dissolution","assay"],required:false},
+  batchNumbers:[String],
+  components:[String],
+  extractionWarnings:[String],
   variables:{type:[varSchema],
     validate: [
         (val) => val.length > 0,

@@ -1,9 +1,11 @@
 import {parseVariableName, sourceReportKey} from "../../shared/reportNames.js";
+import {mapAssayVariables} from "./assayPrefill.js";
 import {averageStandardArea} from "../../shared/dissolution.js";
 export {averageStandardArea} from "../../shared/dissolution.js";
 const AREA_PATTERN = /^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?(?:[Ee][+-]?\d+)?$/;
 
 export function mapSavedVariables(saved, explicitOrder) {
+  if(saved.reportType==="assay" || (!saved.reportType&&saved.variables.some(row=>row.component)))return mapAssayVariables(saved);
   const batches = new Map();
   const standardReadings = [];
   const standard2Readings = [];

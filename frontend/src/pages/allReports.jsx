@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import Navbar from "../components/Navbar.jsx";
 import ReportSheet from "../components/ReportSheet.jsx";
@@ -8,7 +8,7 @@ import "./createReport.css";
 import "./allReports.css";
 import { dateText, toIsoDate } from "../../../shared/dates.js";
 
-const emptyFilters = {product:"",batchNo:"",analysisDate:""};
+const emptyFilters = {product:"",batchNo:"",analysisDate:"",reportType:"dissolution"};
 function validDate(value) {
   if (!value) return true;
   return /^\d{2}-\d{2}-\d{4}$/.test(value) && Boolean(toIsoDate(value));
@@ -16,7 +16,8 @@ function validDate(value) {
 
 export default function AllReports() {
   const api = useAxios();
-  const [filters,setFilters] = useState({...emptyFilters});
+  const [searchParams]=useSearchParams();
+  const [filters,setFilters] = useState(()=>({...emptyFilters,reportType:searchParams.get("reportType")==="assay"?"assay":"dissolution"}));
   const requestKey = JSON.stringify(filters);
   const [data,setData] = useState({key:null,reports:[],suggestions:{},error:""});
   const [exporting,setExporting] = useState("");
@@ -55,7 +56,7 @@ export default function AllReports() {
       const url = URL.createObjectURL(response.data);
       const link = document.createElement("a");
       link.href=url;
-      link.download="dissolution-reports."+(type==="pdf"?"pdf":"xlsx");
+      link.download=filters.reportType+"-reports."+(type==="pdf"?"pdf":"xlsx");
       document.body.appendChild(link);link.click();link.remove();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
       toast.success("Exported "+reports.length+" matching report(s).");
@@ -72,10 +73,16 @@ export default function AllReports() {
     <Navbar />
     <main className="create-reports all-reports-page">
       <div className="create-reports-heading">
-        <div><h1>Reports</h1><p>Submitted dissolution calculation sheets</p></div>
+        <div><h1>Reports</h1><p>Submitted dissolution and assay calculation sheets</p></div>
         <Link className="btn btn-secondary" to="/upload">Upload a new report</Link>
       </div>
       <section className="reports-filters" aria-label="Report filters">
+        <label>Report type
+          <select aria-label="Report type filter" value={filters.reportType} disabled={Boolean(exporting)}
+            onChange={event=>changeFilter("reportType",event.target.value)}>
+            <option value="dissolution">Dissolution</option><option value="assay">Assay</option>
+          </select>
+        </label>
         {[
           ["product","Product","products","Type a product"],
           ["batchNo","Batch No.","batchNumbers","Type a batch number"],

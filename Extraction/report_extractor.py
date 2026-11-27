@@ -1,6 +1,7 @@
 from decimal import Decimal
 import io
 import re
+import unicodedata
 
 import pdfplumber
 
@@ -347,13 +348,127 @@ def extract_page(words, page_number, edges=(), context=None):
     return records
 
 
-def extract_report(data):
+def component_key(value):
+    return " ".join(unicodedata.normalize("NFC", value).casefold().split())
+
+
+def batch_key(value):
+    value = unicodedata.normalize("NFC", value).casefold().strip()
+    value = re.sub(r"[\u2010-\u2015]", "-", value)
+    value = re.sub(r"\s*([/_-])\s*", r"\1", value)
+    return re.sub(r"[\s_-]+", "-", value)
+
+
+def extract_report(data, report_type=None, batch_numbers=None, components=None):
+    if report_type not in (None, "assay", "dissolution"):
+        raise ExtractionError("Choose dissolution or assay as the report type.")
+    for values, title in [(batch_numbers, "Batch numbers"), (components, "Components")]:
+        if values is not None and (not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() for v in values)):
+            raise ExtractionError(title + " must be a list of nonempty text values.")
+    result = _extract_report(data, report_type, components)
+    if report_type is None and not batch_numbers and not components:
+        return result  # Preserve the legacy subprocess contract.
+    rows = result["variables"]
+    warnings = []
+    if report_type == "assay" and components:
+        allowed = {component_key(c) for c in components}
+        rows = [r for r in rows if component_key(r.get("component", "")) in allowed]
+        found = {component_key(r.get("component", "")) for r in rows}
+        missing = [c for c in components if component_key(c) not in found]
+        if missing:
+            warnings.append("No measured summary rows found for components: " + ", ".join(missing))
+    if batch_numbers:
+        def matches(name, batch):
+            value, prefix = batch_key(name), batch_key(batch)
+            return value == prefix or (value.startswith(prefix) and value[len(prefix):len(prefix)+1] in {"-", "/", "("})
+        def reference(name):
+            return bool(re.match(r"^(?:(?:b[_. -]*)?(?:standard|std)|bkt|bracket)", name, re.I))
+        tests = [r for r in rows if not reference(r["variable"]) and any(matches(r["variable"], b) for b in batch_numbers)]
+        if not tests:
+            raise ExtractionError("No test variables matched the selected batch numbers and components. Check the entered names against the summary tables.")
+        missing = [b for b in batch_numbers if not any(matches(r["variable"], b) for r in tests)]
+        if missing:
+            warnings.append("No test variables found for batches: " + ", ".join(missing))
+        rows = [r for r in rows if reference(r["variable"]) or any(matches(r["variable"], b) for b in batch_numbers)]
+    if not rows:
+        raise ExtractionError("No measured summary rows matched the selected components.")
+    return {"variables": rows, **({"warnings": warnings} if warnings else {})}
+
+
+def _extract_report(data, report_type=None, selected_components=None):
     if not data.startswith(b"%PDF-"):
         raise ExtractionError("The uploaded content is not a PDF.")
     records = []
     context = {}
     try:
         with pdfplumber.open(io.BytesIO(data)) as document:
+            component_records = []
+            components = set()
+            component_context = {}
+            current_component = None
+            for number, page in enumerate(document.pages if report_type != "dissolution" else [], 1):
+                words = page.extract_words(x_tolerance=1, y_tolerance=2)
+                rows = group_rows(words)
+                headers = find_headers(rows, number, required=False)
+                text = " ".join(w["text"] for w in words)
+                if not headers and re.search(r"\bchromatogram\b", text, re.I):
+                    continue
+                # Component captions, rather than page boundaries, delimit tables.
+                # A page can finish one component before starting another table.
+                titles = []
+                for i, row in enumerate(rows):
+                    match = re.match(r"^(?:Component\s+)?Name:\s*(.+)$",
+                                     " ".join(w["text"] for w in row), re.I)
+                    if match:
+                        titles.append((i, match.group(1).strip()))
+                segments = [(0, titles[0][0] if titles else len(rows), None)]
+                segments += [(i + 1, titles[j + 1][0] if j + 1 < len(titles) else len(rows), name)
+                             for j, (i, name) in enumerate(titles)]
+                for start, end, name in segments:
+                    if name:
+                        if name != current_component:
+                            # Retain verified geometry, but never join names across components.
+                            component_context = {k: v for k, v in component_context.items() if k == "header"}
+                        current_component = name
+                        components.add(name)
+                    block_rows = rows[start:end]
+                    if not current_component or not block_rows:
+                        continue
+                    if selected_components and component_key(current_component) not in {component_key(c) for c in selected_components}:
+                        continue
+                    block_headers = find_headers(block_rows, number, required=False)
+                    if not block_headers and not component_context.get("header"):
+                        continue
+                    # Preserve a continuation at the top even if a new header follows.
+                    boundaries = [h[0] for h in block_headers]
+                    starts = ([0] if not boundaries or boundaries[0] > 0 else []) + boundaries
+                    for j, first in enumerate(starts):
+                        last = starts[j + 1] if j + 1 < len(starts) else len(block_rows)
+                        if first == 0 and boundaries and boundaries[0] > 0 and not component_context.get("header"):
+                            continue
+                        selected = block_rows[first:last]
+                        if first not in boundaries:
+                            # Document metadata before a repeated heading is not a
+                            # continuation. Keep any real top-of-page rows preceding it.
+                            for i, row in enumerate(selected):
+                                line = " ".join(w["text"] for w in row)
+                                if re.search(r"\bsummary\s+(?:table|report)\b|^OQ\b|^Database\s+Service:", line, re.I):
+                                    selected = selected[:i]
+                                    break
+                        block = [w for row in selected for w in row]
+                        if not block:
+                            continue
+                        for record in extract_page(block, number, page.edges, component_context):
+                            record["component"] = current_component
+                            # Keep the same dict: a following page can finish its name.
+                            component_records.append(record)
+            measured = [r for r in component_records if not re.match(r"^(blank|diluent|media|medium)(?:\b|_)",r["variable"],re.I)]
+            tests = [r for r in measured if not re.search(r"standard|\bstd\b|bkt",r["variable"],re.I)]
+            single_assay = bool(components and tests and not any(re.search(r"\d+(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)[_-]\d+",r["variable"],re.I) for r in tests))
+            if report_type == "assay" or (report_type is None and (len(components)>1 or single_assay)):
+                if not measured:
+                    raise ExtractionError("No measured assay rows were found for the requested components. Check the component names against the summary table captions.")
+                return {"variables":[{"component":r["component"],"variable":r["variable"].replace("\ufffdC", "\u00b0C"),"inj":r["inj"],"area":r["area"]} for r in measured]}
             for number, page in enumerate(document.pages, 1):
                 records.extend(extract_page(
                     page.extract_words(x_tolerance=1, y_tolerance=2), number, page.edges, context

@@ -1,15 +1,16 @@
 import { useState } from "react";
 import DateInput from "./DateInput.jsx";
+import AssaySheet from "./AssaySheet.jsx";
 import {
   UNITS, WEIGHT_ROWS, SIGNATURE_FIELDS, RESULT_KEYS, RESULT_LABELS,
   valueText, dateText, timeText, weightValue, formatCorrectedValue,
-  BKT_RSD_NUMERATOR, BKT_RSD_DENOMINATOR, BKT_RSD_NOTE,
+  BKT_RSD_NUMERATOR, BKT_RSD_DENOMINATOR,
   STANDARD2_WEIGHT_ROWS,
 } from "../../../shared/reportLayout.js";
-import {dnInputsReady} from "../../../shared/dissolution.js";
 
-export default function ReportSheet({ report, editable = false, onChange = () => {}, collapsible = false }) {
+export default function ReportSheet({ report, editable = false, onChange = () => {}, collapsible = false, standardsLocked=false }) {
   const [expanded, setExpanded] = useState(false);
+  if(report.reportType==="assay")return <AssaySheet report={report} editable={editable} onChange={onChange} standardsLocked={standardsLocked}/>;
   function field(label, value, path, options = {}) {
     const text = options.whole ? formatCorrectedValue(value) : options.type === "date" ? dateText(value) : valueText(value);
     if (!editable) return <span className="sheet-value">{text}</span>;

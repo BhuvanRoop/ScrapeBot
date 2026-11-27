@@ -1,6 +1,6 @@
 .reports-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; padding: 20px; background: white; border: 1px solid var(--color-border); border-radius: 8px; }
 .reports-filters label { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 180px; font-size: 14px; font-weight: 600; }
-.reports-filters input { width: 100%; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 5px; font: inherit; }
+.reports-filters input, .reports-filters select { width: 100%; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 5px; font: inherit; background: white; }
 .reports-export-bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin: 22px 0; }
 .reports-export-bar > div { display: flex; flex-wrap: wrap; gap: 10px; }
 .report-display-toggle { margin: 0 0 16px; width: 100%; }

@@ -1,4 +1,16 @@
 import { ExtractionError, extractPdf } from "../services/extractionService.js";
+import {normalizeExtractionOptions} from "../../shared/extractionOptions.js";
+
+function uploadOptions(body = {}) {
+  const parse = key => {
+    if (body[key] == null) return undefined;
+    if (typeof body[key] !== "string") throw new ExtractionError(key + " must be a JSON array.", 400);
+    try {return JSON.parse(body[key]);}
+    catch {throw new ExtractionError(key + " must be a JSON array.", 400);}
+  };
+  try {return normalizeExtractionOptions({reportType:body.reportType,batchNumbers:parse("batchNumbers"),components:parse("components")});}
+  catch(error) {throw new ExtractionError(error.message,400);}
+}
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const PDF_SIGNATURE = Buffer.from("%PDF-");
@@ -26,7 +38,7 @@ function validateFile(file) {
 export async function uploadFiles(req, res) {
   const files = req.files;
   if (!Array.isArray(files) || !files.length) {
-    return res.status(400).json({ detail: "Upload at least one PDF in the quotations field." });
+    return res.status(400).json({ detail: "Upload at least one PDF in the variables field." });
   }
 
   const abortController = new AbortController();
@@ -37,6 +49,7 @@ export async function uploadFiles(req, res) {
   let currentFile;
 
   try {
+    const options = uploadOptions(req.body);
     // Validate the entire batch before starting extraction.
     for (const file of files) {
       currentFile = file;
@@ -47,17 +60,18 @@ export async function uploadFiles(req, res) {
     // Run one Python child at a time per request.
     for (const file of files) {
       currentFile = file;
-      const { variables } = await extractPdf(file.buffer, {
+      const result = await extractPdf(file.buffer, {
         signal: abortController.signal,
+        extractionOptions: options,
       });
-      reports.push({ filename: file.originalname, variables });
+      reports.push({ filename: file.originalname, ...result, ...options });
     }
 
     if (res.destroyed) return;
     // Preserve the previous single-PDF response shape.
     return res.status(200).json(
       reports.length === 1
-        ? { variables: reports[0].variables }
+        ? Object.fromEntries(Object.entries(reports[0]).filter(([key])=>key!=="filename"))
         : { reports }
     );
   } catch (error) {

@@ -1,0 +1,20 @@
+.assay-mapping-table { min-width: 1100px; }
+.assay-mapping-table .assay-mapping-variable { width: 22%; }
+.assay-mapping-table .assay-mapping-original-component { width: 20%; }
+.assay-mapping-table .assay-mapping-injection { width: 4%; }
+.assay-mapping-table .assay-mapping-area { width: 11%; }
+.assay-mapping-table .assay-mapping-report { width: 17%; }
+.assay-mapping-table .assay-mapping-component { width: 18%; }
+.assay-mapping-table .assay-mapping-action { width: 8%; }
+.assay-mapping-table td { padding: 5px; }
+.assay-mapping-table input, .assay-mapping-table select, .assay-mapping-table button {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+.assay-mapping-table input, .assay-mapping-table select { padding: 5px 6px; }
+.assay-mapping-table select { text-overflow: ellipsis; }
+.assay-mapping-table button { padding: 4px 6px; white-space: normal; overflow-wrap: normal; }

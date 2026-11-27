@@ -49,6 +49,18 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(result.stdout, b"")
         self.assertIsInstance(json.loads(result.stderr)["detail"], str)
 
+    def test_invalid_options_json_is_reported_as_a_readable_error(self):
+        self.assert_rejected(self.run_runner(b"%PDF-test","--options-json","{"),"Expecting")
+
+    def test_runner_passes_selection_to_the_extractor(self):
+        from test_report_extractor import summary_pdf
+        data=summary_pdf(["Sample Name","Inj","Area","Vial"],["STD-1","030-A-001_RT_1hr_1","030-A-002_RT_1hr_1"],False)
+        options={"reportType":"dissolution","batchNumbers":["030-A-002"],"components":[]}
+        result=self.run_runner(data,"--options-json",json.dumps(options))
+        self.assertEqual(result.returncode,0,result.stderr.decode("utf-8"))
+        rows=json.loads(result.stdout)["variables"]
+        self.assertEqual([r["variable"] for r in rows],["STD-1","030-A-002_RT_1hr_1"])
+
     @unittest.skipUnless(REFERENCE, "Set SAMPLE_REPORT_PATH to the reference PDF.")
     def test_reference_file_and_stdin_return_identical_json(self):
         report = Path(REFERENCE)

@@ -34,20 +34,24 @@ function validResult(data) {
   );
 }
 
-// Paths/options are configured by server code, never supplied by an upload.
+// Executable paths and process limits are server-configured. Validated selection
+// data is passed as one JSON argument with shell execution disabled.
 export function extractPdf(buffer, {
   signal,
   pythonExecutable = process.env.PYTHON_EXECUTABLE ||
     (process.platform === "win32" ? "python" : "python3"),
   runnerPath = RUNNER,
   timeoutMs = 30_000,
+  extractionOptions = {},
 } = {}) {
   if (signal?.aborted) {
     return Promise.reject(new ExtractionError("Extraction canceled.", 499));
   }
 
   return new Promise((resolve, reject) => {
-    const child = spawn(pythonExecutable, [runnerPath], {
+    const args = [runnerPath];
+    if (Object.keys(extractionOptions).length) args.push("--options-json", JSON.stringify(extractionOptions));
+    const child = spawn(pythonExecutable, args, {
       shell: false,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
@@ -135,7 +139,8 @@ export function extractPdf(buffer, {
       try {
         const result = JSON.parse(Buffer.concat(output).toString("utf8"));
         if (!validResult(result)) throw new Error("Unexpected extraction response.");
-        finish(null, { variables: result.variables });
+        if(result.warnings != null && (!Array.isArray(result.warnings)||result.warnings.some(w=>typeof w!=="string")))throw new Error("Invalid extraction warnings.");
+        finish(null, { variables: result.variables, ...(result.warnings?.length?{warnings:result.warnings}:{}) });
       } catch {
         finish(new ExtractionError("Python returned an invalid extraction response."));
       }

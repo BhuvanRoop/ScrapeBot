@@ -1,4 +1,5 @@
 import { toIsoDate } from "../../shared/dates.js";
+import {REPORT_TYPES} from "../../shared/extractionOptions.js";
 
 function filterText(value, name) {
   if (value === undefined || value === "") return "";
@@ -8,7 +9,9 @@ function filterText(value, name) {
   return value.trim();
 }
 export function readFilters(query = {}) {
-  return Object.fromEntries(["product", "batchNo", "analysisDate"].map(key => [key, filterText(query[key], key)]));
+  const filters=Object.fromEntries(["product", "batchNo", "analysisDate", "reportType"].map(key => [key, filterText(query[key], key)]));
+  if(filters.reportType&&!REPORT_TYPES.includes(filters.reportType))throw Object.assign(new Error("Report type must be dissolution or assay."),{status:400});
+  return filters;
 }
 export function dateRange(day) {
   if (!/^(?:\d{4}-\d{2}-\d{2}|\d{2}-\d{2}-\d{4})$/.test(day)) return null;
@@ -21,6 +24,8 @@ export function dateRange(day) {
 export function buildReportFilter(query = {}) {
   const filters = readFilters(query);
   const result = {};
+  if(filters.reportType==="assay")result.reportType="assay";
+  if(filters.reportType==="dissolution")result.reportType={$in:["dissolution",null]}; // null includes legacy documents without a type.
   const escape = text => text.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
   for (const key of ["product", "batchNo"]) {
     if (filters[key]) result[key] = { $regex: escape(filters[key]), $options: "i" };

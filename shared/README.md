@@ -1,5 +1,55 @@
 # Shared report logic
 
+`extractionOptions.js` validates upload selections for both frontend and backend.
+The upload page defaults to dissolution and accepts removable batch-number inputs;
+assay additionally requires removable component-name inputs. At least one batch
+and, for assay, one component are required. Selections travel with the multipart
+upload, are used by the Python extractor, and are persisted alongside Variables.
+Explicit `reportType` controls prefill; old Variables records still use detection.
+Editing selections clears the previous extraction preview to prevent stale saves.
+
+The Reports page defaults to dissolution and offers an assay/dissolution selector.
+List queries, dynamic suggestions and PDF/Excel downloads share the same type
+filter. Dissolution queries include records whose type was historically omitted.
+After saving assay drafts, navigation opens the Reports page with assay selected.
+Calculation fields, mapping and formula rules do not depend on these filter controls.
+
+Assay reports use `assay.js` and `assayLayout.js` alongside dissolution reports.
+The extractor preserves each assay reading's `component`, including single-
+component assay summaries, and ignores chromatograms and blank sample rows.
+Assay prefill groups documented hyphen names and legacy underscore names by
+batch ID; stability conditions and repeated injections stay as separate test rows
+within that batch. Batch and test counts are dynamic. Each component with
+reference standards retains five STD-1 slots, two STD-2 slots and all brackets.
+Components without reference standards remain in Variables and
+`excludedReadings`; reference data is never invented.
+
+The assay-template-v1 engine follows the supplied calculation sheets: STD-1 mean
+ROUND(...,0), STD-2 mean ROUND(...,1), similarity ROUND(...,2), assay results and
+statistics at one decimal. Standard weights use Ws, V1-V5, AW, LC, P and Ws2;
+each test uses sampleWeight and V6-V12. Sorbic bracket RSD deliberately follows
+the provided asymmetric numerator/denominator ranges. Missing inputs leave
+results unavailable; no workbook weights are silently assumed. AssayReport uses
+the reports collection and the same list, filters, deletion and export endpoints.
+The form, save controller and Mongoose validation enforce one AREA per required
+component in each reviewed test and complete numeric inputs. Exact decimal
+arithmetic is used for assay ratios and result means, including half-up rounding
+at decimal ties. Backend recalculation ignores stale client results.
+
+The common assay mapping editor can create an empty batch draft, move one
+reading or a whole test, review its AREA/component/test name, and delete drafts.
+Deleted drafts return their test readings to the unassigned pool; their source
+extraction remains unchanged. New drafts copy common reference values but start
+without tests. Standards and brackets are excluded from reassignment. Reference
+AREA edits propagate to unsaved drafts and lock once an assay report is saved.
+Each test reading carries its original Variables subdocument ID or array index
+as `sourceKey`; the backend validates it against this extraction's test pool.
+It rejects foreign, duplicated and already-saved source keys. A partial unique
+index on extraction ID and `readingKeys` also protects concurrent assignments.
+Saved reports retain reviewed batch labels, test names and source identity.
+Assay PDF exports add continuation pages for larger test sets; the existing
+dissolution two-page export rule is unchanged.
+
 This folder is used by the React frontend and Express backend. Include `shared/`
 alongside `backend/` when deploying the backend; it has no npm dependencies.
 
@@ -36,7 +86,8 @@ This key also identifies the exact report in the common mapping editor. The
 condition and pack are prefilled from names but editable; the reviewed form entry,
 including an explicitly blank entry, is saved and displayed/exported. Editing it
 does not change the original source key. Condition and pack are displayed and exported, so separate stability readings never share
-an observation cell accidentally. Assay records remain extraction-only.
+an observation cell accidentally. Component-labelled assay records use their
+own calculation workflow rather than fabricated dissolution time points.
 
 All report dates use DD-MM-YYYY in editable fields, saved sheets, filter
 suggestions and downloads. The reusable DateInput intentionally uses a text input

@@ -3,6 +3,7 @@ import {buildReportFilter,dateRange,readFilters,serializeReport} from "../servic
 import {createReportsExcel,createReportsPdf} from "../services/reportExport.js";
 import {calculateReportResults} from "../../shared/dissolution.js";
 import {dateText} from "../../shared/dates.js";
+import {calculateAssayReport} from "../../shared/assay.js";
 
 function failure(res,error) {
   if (error.status) return res.status(error.status).json({message:error.message});
@@ -11,7 +12,7 @@ function failure(res,error) {
 }
 async function matching(query) {
   const reports = await Report.find(buildReportFilter(query)).sort({createdAt:-1,_id:-1}).lean();
-  return reports.map(report => calculateReportResults(serializeReport(report)));
+  return reports.map(report => report.reportType==="assay"?calculateAssayReport(serializeReport(report)):calculateReportResults(serializeReport(report)));
 }
 export async function getAllReports(req,res) {
   try {
@@ -42,7 +43,7 @@ async function exportReports(req,res,type) {
     if(!reports.length)return res.status(404).json({message:"No reports match these filters."});
     const buffer=type==="pdf"?await createReportsPdf(reports):await createReportsExcel(reports);
     res.setHeader("Content-Type",type==="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.setHeader("Content-Disposition",'attachment; filename="dissolution-reports.'+(type==="pdf"?"pdf":"xlsx")+'"');
+    res.setHeader("Content-Disposition",'attachment; filename="'+(readFilters(req.query).reportType||"dissolution")+'-reports.'+(type==="pdf"?"pdf":"xlsx")+'"');
     return res.status(200).send(buffer);
   }catch(error){return failure(res,error);}
 }

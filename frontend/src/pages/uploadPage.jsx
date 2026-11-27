@@ -3,7 +3,9 @@ import { UploadCloud, FileText, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 import Navbar from "../components/Navbar.jsx";
 import useAxios from "../../useAxios.js";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import UploadOptions from "../components/UploadOptions.jsx";
+import {normalizeExtractionOptions} from "../../../shared/extractionOptions.js";
 
 const UploadPage = () => {
 
@@ -15,6 +17,7 @@ const UploadPage = () => {
     const [isUploading, setIsUploading] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [extractedReports, setExtractedReports] = useState([]);
+    const [selection,setSelection] = useState({reportType:"dissolution",batchNumbers:[""],components:[""]});
     const fileInputRef = useRef(null);
 
     const triggerFileSelect = () => {
@@ -48,7 +51,7 @@ const UploadPage = () => {
       if (validFiles.length > 0) {
         const combined = [...selectedFiles, ...validFiles];
         if (combined.length > 1) {
-          toast.error("Maximum 1 dissolution report allowed.");
+          toast.error("Maximum 1 summary report allowed.");
         }
         setSelectedFiles(combined.slice(0, 1));
         setExtractedReports([]);
@@ -115,7 +118,7 @@ const UploadPage = () => {
 
     } catch (error) {
       console.log(error.message);
-      toast.error("Extraction Failed");
+      toast.error(error.response?.data?.message??"Unable to save extracted variables.");
     } finally {
       setIsSaving(false);
     }
@@ -128,6 +131,9 @@ const UploadPage = () => {
       toast.error("Select a PDF report first.");
       return;
     }
+    let options;
+    try {options=normalizeExtractionOptions(selection,{required:true});}
+    catch(error){toast.error(error.message);return;}
 
     setIsUploading(true);
     setExtractedReports([]);
@@ -139,6 +145,9 @@ const UploadPage = () => {
           const formData = new FormData();
           // selectedFiles.forEach((file) => {
            formData.append('variables', file, file.name);
+           formData.append("reportType",options.reportType);
+           formData.append("batchNumbers",JSON.stringify(options.batchNumbers));
+           formData.append("components",JSON.stringify(options.components));
           // });
           const response = await api.post("/uploads", formData
             , {
@@ -147,11 +156,13 @@ const UploadPage = () => {
           );
           const data = await response.data; 
           // console.log(data);
-          reports.push({ filename: file.name, variables: data.variables });
+          if(!Array.isArray(data.variables))throw new Error("The server returned an invalid extraction result.");
+          reports.push({ filename: file.name, ...options, variables: data.variables, warnings:data.warnings??[] });
         } catch (error) {
           console.log("eXTRACTION error : ",error.message);
-          reports.push({ filename: file.name, error: error.message });
-          toast.error(`Extraction Failed`);
+          const message=error.response?.data?.detail??error.message;
+          reports.push({ filename: file.name, error: message });
+          toast.error(message);
         }
         setExtractedReports([...reports]);
       }
@@ -172,6 +183,8 @@ const UploadPage = () => {
             <Navbar />
             <div className="fade-in">
             <form onSubmit={handleExtractSubmit}>
+                <UploadOptions value={selection} disabled={isUploading||isSaving}
+                  onChange={next=>{setSelection(next);setExtractedReports([]);}}/>
                 <div 
                 onDragEnter={handleDrag}
                 onDragOver={handleDrag}
@@ -201,7 +214,7 @@ const UploadPage = () => {
                 />
                 <UploadCloud size={48} style={{ color: "var(--color-accent)", marginBottom: 12, opacity: 0.8 }} />
                 <p style={{ fontWeight: 600, fontSize: 16, color: "var(--color-text-primary)", margin: "0 0 4px 0" }}>
-                    Drag and drop your Dissolution Summary Report PDFs here
+                    Drag and drop your dissolution or assay summary report PDFs here
                 </p>
                 <p style={{ fontSize: 13, color: "var(--color-text-muted)", margin: 0 }}>
                     or click to browse your files (PDF format only, max 1 file, 5 MB per file)
@@ -321,11 +334,13 @@ const UploadPage = () => {
                     ) : (
                       <>
                         <p style={{ fontSize: 13, marginBottom: 12 }}>{report.variables.length} rows extracted</p>
+                        {report.warnings?.length>0&&<ul role="status">{report.warnings.map((warning,i)=><li key={i}>{warning}</li>)}</ul>}
                         <div style={{ overflowX: "auto" }}>
                           <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
                             <thead>
                               <tr>
                                 <th scope="col" style={{ padding: 8 }}>Variable</th>
+                                {report.variables.some(row=>row.component) && <th scope="col" style={{padding:8}}>Component</th>}
                                 <th scope="col" style={{ padding: 8 }}>Inj</th>
                                 <th scope="col" style={{ padding: 8 }}>Area</th>
                               </tr>
@@ -334,6 +349,7 @@ const UploadPage = () => {
                               {report.variables.map((row, rowIndex) => (
                                 <tr key={rowIndex} style={{ borderTop: "1px solid var(--color-border)" }}>
                                   <td style={{ padding: 8 }}>{row.variable}</td>
+                                  {report.variables.some(row=>row.component) && <td style={{padding:8}}>{row.component}</td>}
                                   <td style={{ padding: 8 }}>{row.inj}</td>
                                   <td style={{ padding: 8 }}>
                                     <input

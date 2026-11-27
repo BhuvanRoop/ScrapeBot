@@ -57,4 +57,4 @@ export function sourceReportKey({batchNo, condition = "", pack = ""}) {
   return [batchNo,condition,pack].map(value=>encodeURIComponent(value)).join("|");
 }
 export const reportKey = report => report.sourceReportKey ?? report.sourceBatchNo ?? report.batchNo;
-export const reportLabel = report => [report.batchNo,report.condition,report.pack].filter(Boolean).join(" · ");
+export const reportLabel = report => [report.batchNo].filter(Boolean).join(" · ");

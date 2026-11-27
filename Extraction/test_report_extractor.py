@@ -94,6 +94,99 @@ class ExtractorLayoutTests(unittest.TestCase):
             document.__enter__.return_value.pages.append(page)
         return document
 
+    def test_selected_batches_retain_references_and_match_whole_batch_prefixes(self):
+        document=self.document((header()+reading(name="Standard_Solution_1")+
+            reading(2,name="B.Standard-1",y=40)+reading(3,name="030_A_01_RT_1hr_1",y=60)+
+            reading(4,name="030-A-012_RT_1hr_1",y=80),[]))
+        with patch("report_extractor.pdfplumber.open",return_value=document):
+            result=extract_report(b"%PDF-test",report_type="dissolution",batch_numbers=["030-A-01","Missing"])
+        self.assertEqual([r["variable"] for r in result["variables"]],["Standard_Solution_1","B.Standard-1","030_A_01_RT_1hr_1"])
+        self.assertIn("Missing",result["warnings"][0])
+
+    def test_selected_dynamic_assay_component_ignores_other_tables_and_keeps_common_standards(self):
+        document=self.document(
+            ([word("Name: Custom API",20,0)]+header(20)+reading(name="Standard_Solution_1",y=40)+
+             reading(2,name="B.Standard-1",y=60)+reading(3,name="030-A-001_RT",y=80)+reading(4,name="030-A-002_RT",y=100),[]),
+            ([word("Name: Other API",20,0)]+header(20)+reading(name="030-A-001_RT",inj=None,y=40),[]))
+        with patch("report_extractor.pdfplumber.open",return_value=document):
+            result=extract_report(b"%PDF-test",report_type="assay",batch_numbers=["030-A-001"],components=["custom api","Absent component"])
+        self.assertEqual({r["component"] for r in result["variables"]},{"Custom API"})
+        self.assertEqual([r["variable"] for r in result["variables"]],["Standard_Solution_1","B.Standard-1","030-A-001_RT"])
+        self.assertIn("Absent component",result["warnings"][0])
+
+    def test_selected_batches_with_no_tests_fail_instead_of_returning_standards_only(self):
+        document=self.document((header()+reading(name="STD-1")+reading(2,name="030-A-001_RT",y=40),[]))
+        with patch("report_extractor.pdfplumber.open",return_value=document):
+            with self.assertRaisesRegex(ExtractionError,"No test variables matched"):
+                extract_report(b"%PDF-test",report_type="dissolution",batch_numbers=["030-A-002"])
+
+    def test_explicit_dissolution_choice_does_not_become_assay_from_component_captions(self):
+        document=self.document(([word("Name: API",20,0)]+header(20)+reading(name="030-A-001_RT",y=40),[]))
+        with patch("report_extractor.pdfplumber.open",return_value=document):
+            result=extract_report(b"%PDF-test",report_type="dissolution",batch_numbers=["030-A-001"])
+        self.assertNotIn("component",result["variables"][0])
+
+    def test_assay_component_and_wrapped_names_continue_across_unlabelled_pages(self):
+        document = self.document(
+            ([word("Name: Ascorbic acid", 20, 0)] + header(20) + reading(name="Batch_", y=40), []),
+            ([word("RT", 50, 0)] + reading(2, name="Second_RT", y=20), []),
+            (header() + reading(3, name="Third_RT", y=20), []),
+        )
+        with patch("report_extractor.pdfplumber.open", return_value=document):
+            rows = extract_report(b"%PDF-test")["variables"]
+        self.assertEqual([r["variable"] for r in rows], ["Batch_RT", "Second_RT", "Third_RT"])
+        self.assertEqual({r["component"] for r in rows}, {"Ascorbic acid"})
+
+    def test_assay_finishes_one_component_before_a_new_component_on_the_same_page(self):
+        document = self.document(
+            ([word("Name: Ascorbic acid", 20, 0)] + header(20) + reading(name="Batch_", y=40), []),
+            ([word("RT", 50, 0)] + reading(2, name="Second_RT", y=20) +
+             [word("Name: Sorbic acid", 20, 40)] + header(60) + reading(name="Batch_RT", y=80), []),
+        )
+        with patch("report_extractor.pdfplumber.open", return_value=document):
+            rows = extract_report(b"%PDF-test")["variables"]
+        self.assertEqual([(r["component"], r["variable"]) for r in rows], [
+            ("Ascorbic acid", "Batch_RT"), ("Ascorbic acid", "Second_RT"), ("Sorbic acid", "Batch_RT")])
+
+    def test_assay_component_title_and_next_header_do_not_join_previous_sample_name(self):
+        document = self.document((
+            [word("Name: Ascorbic acid", 20, 0)] + header(20) + reading(name="Batch_RT", y=40) +
+            [word("Name: Sorbic acid", 50, 60)] + header(80) + reading(name="Batch_RT", y=100), []))
+        with patch("report_extractor.pdfplumber.open", return_value=document):
+            rows = extract_report(b"%PDF-test")["variables"]
+        self.assertEqual([r["variable"] for r in rows], ["Batch_RT", "Batch_RT"])
+        self.assertEqual([r["component"] for r in rows], ["Ascorbic acid", "Sorbic acid"])
+
+    def test_assay_keeps_prefix_readings_before_repeated_header_and_ignores_graph_pages(self):
+        document = self.document(
+            ([word("Name: Ascorbic acid", 20, 0)] + header(20) + reading(name="First_RT", y=40), []),
+            ([word("chromatogram", 20, 0), word("999999", 340, 20)], []),
+            (reading(2, name="Second_RT", y=0) + header(20) + reading(3, name="Third_RT", y=40), []),
+            (header() + reading(4, name="Blank", y=20) + reading(5, name="Diluent", y=40) + reading(6, area=None, y=60), []),
+        )
+        with patch("report_extractor.pdfplumber.open", return_value=document):
+            rows = extract_report(b"%PDF-test")["variables"]
+        self.assertEqual([r["variable"] for r in rows], ["First_RT", "Second_RT", "Third_RT"])
+
+    def test_assay_new_component_can_reuse_verified_columns_without_a_repeated_header(self):
+        document = self.document(
+            ([word("Name: Ascorbic acid", 20, 0)] + header(20) + reading(name="Batch_RT", y=40), []),
+            ([word("Component Name: Sorbic acid", 20, 0)] + reading(name="Batch_RT", y=20), []),
+        )
+        with patch("report_extractor.pdfplumber.open", return_value=document):
+            rows = extract_report(b"%PDF-test")["variables"]
+        self.assertEqual([r["component"] for r in rows], ["Ascorbic acid", "Sorbic acid"])
+
+    def test_assay_repeated_headers_can_change_column_order(self):
+        document = self.document(
+            ([word("Name: Ascorbic acid", 20, 0)] + header(20) + reading(name="First_RT", y=40), []),
+            ([word("Area", 70, 0), word("Inj", 240, 0), word("SampleName", 410, 0),
+              word("200", 75, 20), word("2", 245, 20), word("Second_RT", 415, 20)], []),
+        )
+        with patch("report_extractor.pdfplumber.open", return_value=document):
+            rows = extract_report(b"%PDF-test")["variables"]
+        self.assertEqual(rows[-1], {"component":"Ascorbic acid", "variable":"Second_RT", "inj":2, "area":"200"})
+
     def test_unlabelled_next_page_reuses_columns_and_completes_the_previous_name(self):
         document = self.document(
             (header() + reading(name="031-A-001-Initial-", area="100"), []),
@@ -317,6 +410,19 @@ class ExtractorLayoutTests(unittest.TestCase):
         self.assertTrue(any(row["variable"]=="184582-1M-40C/75%RH-PVC/ACLAR-15MIN-2" and row["area"]=="744894" for row in rows))
         self.assertFalse(any(row["variable"].startswith("Blank") for row in rows))
 
+
+class AssayReportTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("ASSAY_REPORT_PATH"), "Set ASSAY_REPORT_PATH.")
+    def test_assay_keeps_component_identity_and_ignores_graphs_and_blanks(self):
+        rows = extract_report(Path(os.environ["ASSAY_REPORT_PATH"]).read_bytes())["variables"]
+        self.assertEqual(len(rows), 71)
+        self.assertEqual(len({r["component"] for r in rows}), 5)
+        self.assertFalse(any(r["variable"].lower().startswith("blank") for r in rows))
+        for name in ["Ascorbic acid", "Methyl paraben", "Propyl paraben", "Sorbic acid"]:
+            component = [r for r in rows if r["component"] == name]
+            self.assertEqual(len(component), 16)
+            self.assertEqual([r["inj"] for r in component if r["variable"] == "Standard Solution-1"], [1,2,3,4,5])
+        self.assertTrue(any(r["variable"] == "024-A-033_30°C/65% RH-6M" for r in rows))
 
 if __name__ == "__main__":
     unittest.main()

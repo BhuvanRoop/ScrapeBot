@@ -41,9 +41,13 @@ def main(argv=None):
         type=Path,
         help="Optional PDF path. When omitted, read PDF bytes from stdin.",
     )
+    parser.add_argument("--options-json", help="JSON reportType, batchNumbers and assay components supplied by Express.")
     args = parser.parse_args(argv)
 
     try:
+        options = json.loads(args.options_json) if args.options_json else {}
+        if not isinstance(options, dict) or set(options) - {"reportType", "batchNumbers", "components"}:
+            raise ValueError("Extraction options must contain only reportType, batchNumbers and components.")
         data = read_pdf(args.filename)
     except (OSError, ValueError) as error:
         return write_error(str(error), 1)
@@ -64,7 +68,8 @@ def main(argv=None):
 
     try:
         with redirect_stdout(sys.stderr):
-            result = extract_report(data)
+            result = extract_report(data, report_type=options.get("reportType"), batch_numbers=options.get("batchNumbers"),
+                                    components=options.get("components") if options.get("reportType") == "assay" else None)
             payload = json.dumps(result, ensure_ascii=False, allow_nan=False)
     except ExtractionError as error:
         return write_error(str(error), 1)

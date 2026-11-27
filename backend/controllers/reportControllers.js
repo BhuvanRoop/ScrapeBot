@@ -3,6 +3,8 @@ import Report from "../models/report.js";
 import { mapSavedVariables } from "../services/reportPrefill.js";
 import { calculateReportResults } from "../../shared/dissolution.js";
 import {toIsoDate} from "../../shared/dates.js";
+import {saveAssay} from "./assayReportController.js";
+import {normalizeExtractionOptions} from "../../shared/extractionOptions.js";
 
 const validId = value => typeof value === "string" && /^[a-f\d]{24}$/i.test(value);
 
@@ -16,6 +18,7 @@ function handleError(res, error, message) {
     });
   }
   if (error.code === 11000) {
+    if(error.keyPattern?.readingKeys)return res.status(409).json({message:"A selected test reading is already assigned to another saved report."});
     return res.status(409).json({ message: "Extracted variables for this filename already exist." });
   }
   if (error.status) return res.status(error.status).json({ message: error.message });
@@ -33,7 +36,11 @@ export async function saveExtractedVariables(req, res) {
       return res.status(400).json({ message: "Supply one filename and a nonempty variables array." });
     }
     const { filename, variables } = reports[0];
-    const saved = await Variables.create({ filename, variables });
+    const options = normalizeExtractionOptions(reports[0]);
+    if(options.reportType==="assay" && variables.some(row=>typeof row.component!=="string"||!row.component.trim()))
+      return res.status(422).json({message:"Each assay reading needs its extracted component."});
+    const extractionWarnings = Array.isArray(reports[0].warnings) ? reports[0].warnings.filter(w=>typeof w==="string") : [];
+    const saved = await Variables.create({ filename, variables, ...options, ...(extractionWarnings.length?{extractionWarnings}:{}) });
     return res.status(201).json({
       message: "Extracted variables saved.", id: saved._id,
     });
@@ -82,6 +89,7 @@ export async function createReport(req, res) {
     const source = await Variables.findById(data.sourceVariablesId).lean();
     if (!source) return res.status(404).json({ message: "Source extracted variables not found." });
     const mapped = mapSavedVariables(source);
+    if(mapped.reportType==="assay")return await saveAssay(data,mapped,res);
     const sourceBatchNo = typeof (data.sourceBatchNo ?? data.batchNo) === "string"
       ? (data.sourceBatchNo ?? data.batchNo).trim() : "";
     const candidates = mapped.reports.filter(report => report.batchNo === sourceBatchNo);

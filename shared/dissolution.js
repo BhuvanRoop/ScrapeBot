@@ -71,6 +71,13 @@ function fraction(value) {
 function add(left, right) {
   return { top: left.top * right.bottom + right.top * left.bottom, bottom: left.bottom * right.bottom };
 }
+export function calculateRatio(numerator,denominator,places=1) {
+  const top=numerator.map(fraction),bottom=denominator.map(fraction);
+  if(top.some(v=>!v)||bottom.some(v=>!v||v.top<=0n))return null;
+  const multiply=(a,b)=>({top:a.top*b.top,bottom:a.bottom*b.bottom});
+  const a=top.reduce(multiply,{top:1n,bottom:1n}),b=bottom.reduce(multiply,{top:1n,bottom:1n});
+  return rounded({top:a.top*b.bottom,bottom:a.bottom*b.top},places);
+}
 function rounded(value, places = 0) {
   const top = value.top * 10n ** BigInt(places);
   // Exact half-up rounding: fractions below .5 down, .5 and above up.
@@ -213,6 +220,6 @@ export function calculateReportResults(report) {
 export const calculateReportDn = calculateReportResults;
 export function extractionFullySubmitted(reports) {
   return reports.length > 0 && reports.every(report =>
-    Boolean(report.savedId) && report.timePoints?.some(point => point.readings?.length > 0)
+    Boolean(report.savedId) && (report.reportType==="assay"?report.tests?.some(row=>row.readings?.length>0):report.timePoints?.some(point => point.readings?.length > 0))
   );
 }

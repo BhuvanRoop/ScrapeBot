@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
 import ExcelJS from "exceljs";
+import {writeAssayExcel} from "./assayExcel.js";
+import {assayTables,ASSAY_NOTES} from "../../shared/assayLayout.js";
 import {
   dateText, SIGNATURE_FIELDS, unitTable, valueText, WEIGHT_ROWS, weightValue,
   formatCorrectedValue, BKT_RSD_FORMULA, BKT_RSD_NOTE,
@@ -61,10 +63,10 @@ export async function createReportsPdf(reports) {
     doc.setDrawColor(0);
     doc.rect(8, 8, 194, 281);
     doc.setFont("helvetica", "bold").setFontSize(9);
-    doc.text(valueText(report.organisationName) || "Dissolution profile", 12, 16, {maxWidth:66});
+    doc.text(valueText(report.organisationName) || (report.reportType==="assay"?"Assay":"Dissolution profile"), 12, 16, {maxWidth:66});
     doc.setFontSize(8);
     doc.text(valueText(report.organisationLocation), 12, 26);
-    doc.text("DISSOLUTION PROFILE", 115, 16, {align:"center"});
+    doc.text(report.reportType==="assay"?"ASSAY - MULTIPLE COMPONENTS":"DISSOLUTION PROFILE", 115, 16, {align:"center"});
     doc.text("CALCULATION SHEET", 115, 22, {align:"center"});
     if (image) {
       const height=30*image.readUInt32BE(20)/image.readUInt32BE(16);
@@ -77,10 +79,10 @@ export async function createReportsPdf(reports) {
   }
   function table(data, y, x = 12, width = 186, extracted = false) {
     doc.setFont("helvetica","bold").setFontSize(8);
-    if(data.title)doc.text(data.title,x,y+3);
+    if(data.title&&report.reportType!=="assay")doc.text(data.title,x,y+3);
     const pageBefore=doc.getCurrentPageInfo().pageNumber;
     autoTable(doc, {
-      startY: y + (data.title?5:0), margin: {left:x,right:210-x-width,bottom:12}, tableWidth:width,
+      startY: y + (data.title?5:0), margin: {left:x,right:210-x-width,bottom:12,top:report.reportType==="assay"?45:10}, tableWidth:width,
       head: data.head?.length ? [data.head] : undefined, body:data.body,
       theme:"grid",
       pageBreak:"avoid",rowPageBreak:"avoid",
@@ -88,10 +90,33 @@ export async function createReportsPdf(reports) {
         lineColor:0,lineWidth:0.15,textColor:0,minCellHeight:profile.minHeight,halign:"center"},
       headStyles:{fillColor:255,textColor:0,fontStyle:"bold"},
       bodyStyles:{fillColor:extracted ? [224,224,224] : 255},
+      willDrawPage:hook=>{
+        if(report.reportType==="assay"){
+          const newPage=doc.getCurrentPageInfo().pageNumber!==pageBefore;
+          if(newPage)page(report,"Continued");
+          if(data.title){
+            doc.setFont("helvetica","bold").setFontSize(8);
+            doc.text(data.title+(hook.pageNumber>1?" (continued)":""),x,newPage?41:y+3);
+          }
+        }
+      },
     });
     if(doc.getCurrentPageInfo().pageNumber!==pageBefore || doc.lastAutoTable.finalY>285)fits=false;
     return doc.lastAutoTable.finalY;
   }
+      if(report.reportType==="assay"){
+        const tables=assayTables(report);
+        let y=page(report,"Standards and similarity");
+        y=table({body:[["Product",report.product??""],["Batch",report.batchNo],["Condition",report.condition??""],["Pack",report.pack??""],["Protocol / experiment",[report.protocolNo,report.experimentNo].filter(Boolean).join(" / ")],["Analysis date",dateText(report.analysisDate)]]},y);
+        for(const data of tables.slice(0,4))y=table(data,y+2);
+        doc.setFont("helvetica","normal").setFontSize(6.5);
+        const formula=doc.splitTextToSize(ASSAY_NOTES.join("\n"),186);doc.text(formula,12,y+5);
+        if(y+5+formula.length*3>285)fits=false;
+        if(doc.getCurrentPageInfo().pageNumber!==firstPage)fits=false;
+        doc.addPage();y=page(report,"Observations and results");
+        for(const data of tables.slice(4))y=table(data,y+2);
+        return fits && doc.getCurrentPageInfo().pageNumber===firstPage+1;
+      }
       let y=page(report,"Observations");
       y = table({body:metadata(report).map((row,index)=>index===2
           ? [{content:row[0],styles:{fontStyle:"bold"}},{content:row[1],colSpan:3,styles:{fillColor:[224,224,224]}}]
@@ -142,6 +167,9 @@ export async function createReportsPdf(reports) {
     for(const profile of profiles){
       if(drawReport(createDocument(),report,profile))return profile;
     }
+    // Assay reports may contain any number of tests. Continue their tables on
+    // additional pages instead of imposing the dissolution two-page limit.
+    if(report.reportType==="assay")return profiles[0];
     throw Object.assign(new Error("Report "+valueText(report.batchNo)+
       " has more content than can fit legibly on two A4 pages. Reduce long metadata or use the Excel export."),{status:422});
   });
@@ -177,6 +205,10 @@ export async function createReportsExcel(reports) {
       pageSetup:{paperSize:9,orientation:"portrait",fitToPage:true,fitToWidth:1,fitToHeight:0,
         margins:{left:0.2,right:0.2,top:0.3,bottom:0.3,header:0.1,footer:0.1}},
     });
+    if(report.reportType==="assay"){
+      writeAssayExcel(sheet,report,{excelValue,image,imageId});
+      continue;
+    }
     sheet.columns = Array.from({length:11},(_,column)=>({width:column===0?17:12}));
     let row = 1;
     function cell(r,c,value,header=false,gray=false) {

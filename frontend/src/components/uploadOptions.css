@@ -1,0 +1,10 @@
+.upload-options { margin: 0 0 24px; padding: 20px; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-bg-secondary); }
+.upload-options legend { font-weight: 700; padding: 0 6px; }
+.upload-report-type { display: flex; flex-direction: column; gap: 8px; max-width: 320px; font-weight: 600; }
+.upload-options input, .upload-options select { padding: 10px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-primary); color: var(--color-text-primary); font: inherit; min-width: 0; }
+.upload-multiple-inputs { margin-top: 20px; }
+.upload-multiple-inputs h3 { font-size: 15px; margin-bottom: 10px; }
+.upload-option-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.upload-option-row input { flex: 1; }
+.upload-options p { color: var(--color-text-muted); font-size: 13px; margin: 10px 0 0; }
+@media(max-width:600px) { .upload-option-row { flex-wrap: wrap; } .upload-option-row label { flex-basis: 100%; } }

@@ -1,5 +1,6 @@
 import { calculateReportResults, STANDARD2_FIELDS, averageStandardArea } from "../../../shared/dissolution.js";
 import { dateText, toIsoDate } from "../../../shared/dates.js";
+import {calculateAssayReport,assayProblems} from "../../../shared/assay.js";
 
 export const UNITS = [1, 2, 3, 4, 5, 6];
 export const WEIGHT_FIELDS = ["P", "Ws", "V1", "V2", "V3", "V4", "V5", "Tv", "L"];
@@ -20,6 +21,8 @@ export function buildTestAreas(readings) {
 }
 
 export function createReportForm(report) {
+  if(report.reportType==="assay")return calculateAssayReport({...structuredClone(report),timePoints:[],
+    ...Object.fromEntries(["analysisDate","analysedDate","checkedDate"].map(k=>[k,dateText(report[k])]))});
   const result = structuredClone(report);
   result.sourceBatchNo = report.sourceBatchNo ?? report.batchNo;
   for (const key of [
@@ -74,6 +77,7 @@ export function createReportForm(report) {
 }
 
 export function recalculateForm(report) {
+  if(report.reportType==="assay")return calculateAssayReport(report);
   const result = calculateReportResults(report);
   result.similarityFactor = text(result.similarityFactor);
   if (result.standard2) result.standard2.averageArea = text(result.standard2.averageArea);
@@ -94,6 +98,7 @@ export function recalculateForm(report) {
 }
 
 export function getReportProblems(report) {
+  if(report.reportType==="assay")return assayProblems(report);
   const problems = [];
   function checkRows(rows, label, positive = false) {
     if (!rows.length) problems.push(label + ": no readings supplied.");
@@ -155,6 +160,12 @@ export function getReportProblems(report) {
 }
 
 export function toReportPayload(form) {
+  if(form.reportType==="assay"){
+    const report=calculateAssayReport(form);
+    for(const k of ["warnings","issues","savedId","timePoints","_id","createdAt","updatedAt"])delete report[k];
+    for(const k of ["analysisDate","analysedDate","checkedDate"]){if(report[k])report[k]=toIsoDate(report[k]);else delete report[k];}
+    return report;
+  }
   const { issues, warnings, savedId, ...report } = recalculateForm(form);
   void issues;
   void warnings;

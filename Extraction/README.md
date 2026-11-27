@@ -1,7 +1,41 @@
 # PDF extraction subprocess
 
+Single- and multi-component assay summaries are also supported. Only summary table regions
+are read; chromatograms, blank samples and blank AREA cells are ignored. Assay
+rows carry an additional `component` string so identically named standards cannot
+be mixed between components. This metadata is saved in Variables. The existing
+dissolution response retains its three-field reading contract. Set
+`ASSAY_REPORT_PATH` to run the supplied seven-page assay PDF regression test.
+Component captions and verified column geometry carry across pages. Wrapped
+names, headerless continuation pages, repeated/reordered headings and pages
+finishing one component before starting another are supported. There is no fixed
+page, component, batch or test count. This still requires readable PDF text and
+identifiable table headings; scans require OCR and arbitrary unlabeled layouts
+are not inferred.
+
 This folder runs independently of the frontend and either backend. It contains a
 the application's Python report extractor. No FastAPI server or database is required.
+
+## Upload selections
+
+The upload form supplies a `reportType` (`dissolution` or `assay`), a list of
+test `batchNumbers`, and, for assay, a list of `components`. Express validates
+these selections and passes them to the Python subprocess using `--options-json`.
+The PDF continues to be sent on stdin. Existing callers without options retain
+automatic detection and the previous JSON response contract.
+
+An explicit type takes precedence over automatic detection. Assay component
+names match captions case-insensitively with normalized whitespace. Only selected
+component tables are interpreted. Batch matching uses the complete batch prefix,
+not a substring (030-A-01 does not match 030-A-012); underscore/hyphen batch
+separators are accepted. Original extracted names and decimal values are retained.
+Common standard and bracketing variables are kept for the selected components
+regardless of batch selection. Unknown reference names remain available for review.
+
+No matching test readings produces a clear extraction error. If some selected
+batches/components are absent but other selected tests exist, `warnings` lists
+the missing selections. The upload page shows these warnings before saving.
+Type and selections are saved in Variables so prefill uses the selected workflow.
 
 ## Files
 
@@ -68,9 +102,10 @@ Success:
   this fallback does not guess AREA from an arbitrary unlabelled numeric table.
 - Wrapped sample names are joined. Source names, including batch-label spelling,
   are preserved instead of inferred or corrected.
-- Names for both dissolution and assay are preserved. The response stays exactly
+- Names for both dissolution and assay are preserved. The dissolution response stays
   `{ "variables": [{ "variable": "...", "inj": 1, "area": "123.4500" }] }`;
-  recognizing names never changes, filters or adds fields to extracted readings.
+  assay readings also carry `component`. The assay path omits blank/diluent/media
+  rows and blank AREA cells; measured values retain their original precision.
 
 ## Naming convention and dissolution prefill
 
@@ -90,8 +125,8 @@ The supplied naming procedure and older reports are supported by
   1M-25C/60%RH; the procedure's shortened 75% spelling is recognized as humidity.
 - Packs: Glass bottle, HDPE bottle, PVC/ACLAR and ALU/ALU.
 - Assay: 031-A-001, 031-A-001-Initial--1 and
-  031-A-001-1M-40C/75%RH-PVC/Aclar--1. Assay is extraction-only and never
-  becomes a fabricated dissolution time point or calculation sheet.
+  031-A-001-1M-40C/75%RH-PVC/Aclar--1. Component-labelled assay data uses the
+  assay calculation workflow and never becomes a fabricated dissolution time point.
 
 Dissolution drafts are separate for each batch/condition/pack combination.
 The original variable string is retained, including separators and spelling.
