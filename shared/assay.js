@@ -61,7 +61,7 @@ export function assayProblems(report){
  if(![0,1,2,3].includes(Number(report.resultPlaces??1)))problems.push("Result decimals must be 0-3.");
  if(!report.components?.length || new Set(report.components.map(c=>c.name)).size!==report.components.length || report.components.some(c=>!c.name?.trim()))problems.push("Distinct assay components are required.");
  if(!report.batchNo?.trim())problems.push("Batch number is required.");
- for(const k of ["analysisDate","analysedDate","checkedDate"])if(report[k]&&!toIsoDate(report[k]))problems.push(k+": enter a valid DD-MM-YYYY date.");
+ for(const k of ["analysisDate","analysedDate","checkedDate"])if(report[k]&&!toIsoDate(report[k]))problems.push(k+": enter a valid DD/MM/YYYY date.");
  for(const key of ["analysedBy","checkedBy"])if(!report[key]?.trim())problems.push(key+" is required.");
  for(const c of report.components??[]){
   if(c.useBefore&&!toIsoDate(c.useBefore))problems.push(c.name+": invalid use-before date.");

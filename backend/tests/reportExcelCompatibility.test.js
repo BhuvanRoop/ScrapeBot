@@ -6,7 +6,7 @@ import {calculateReportResults,formatCorrectedValue} from "../../shared/dissolut
 import {unitTable} from "../../shared/reportLayout.js";
 import {createReportsExcel,createReportsPdf} from "../services/reportExport.js";
 
-// Source: 030-A-012_F0594-26_25mM PB+2.75%NaCl_ pH6.8_06-10-2026.xlsx,
+// Source: 030-A-012_F0594-26_25mM PB+2.75%NaCl_ pH6.8_06/10/2026.xlsx,
 // Sheet1: inputs C17:E22, full-precision Dn C36:E41, factors C55:E60,
 // explicit ROUND(...,0) corrected units C72:H77 and statistics I72:L77.
 const rows=[

@@ -5,6 +5,17 @@
 .reports-export-bar > div { display: flex; flex-wrap: wrap; gap: 10px; }
 .report-display-toggle { margin: 0 0 16px; width: 100%; }
 .sheet-value { display: block; min-height: 30px; padding: 4px 6px; font: inherit; overflow-wrap: anywhere; }
+.edit-remarks { display: flex; flex-direction: column; gap: 8px; font-weight: 600; margin-top: 20px; }
+.edit-remarks textarea { width: 100%; box-sizing: border-box; padding: 12px; font: inherit; border: 1px solid var(--color-border); border-radius: 6px; resize: vertical; }
+.report-edit-actions { display: flex; justify-content: flex-end; gap: 12px; margin: 16px 0; }
+.report-edit-history { margin-top: 18px; padding: 16px; border: 1px solid var(--color-border); border-radius: 6px; background: white; }
+.report-edit-history h3 { font-size: 16px; margin-bottom: 12px; }
+.report-edit-history table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.report-edit-history th, .report-edit-history td { border: 1px solid var(--color-border); padding: 8px; text-align: left; vertical-align: top; }
+.report-edit-history th { background: #edf3f9; }
+.report-edit-history td:not(:last-child) { white-space: nowrap; }
+.history-remarks { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 180px; }
+@media print { .report-edit-history, .saved-report-editor, .report-edit-actions { display: none; } }
 @media(max-width:600px) {
   .reports-export-bar { flex-direction: column; align-items: stretch; }
   .reports-filters { padding: 14px; }

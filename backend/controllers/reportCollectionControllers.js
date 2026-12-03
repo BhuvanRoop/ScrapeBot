@@ -41,7 +41,8 @@ async function exportReports(req,res,type) {
   try {
     const reports=await matching(req.query);
     if(!reports.length)return res.status(404).json({message:"No reports match these filters."});
-    const buffer=type==="pdf"?await createReportsPdf(reports):await createReportsExcel(reports);
+    const exportData=reports.map(({editHistory,...report})=>{void editHistory;return report;});
+    const buffer=type==="pdf"?await createReportsPdf(exportData):await createReportsExcel(exportData);
     res.setHeader("Content-Type",type==="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition",'attachment; filename="'+(readFilters(req.query).reportType||"dissolution")+'-reports.'+(type==="pdf"?"pdf":"xlsx")+'"');
     return res.status(200).send(buffer);

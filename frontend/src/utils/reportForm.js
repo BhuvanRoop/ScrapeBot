@@ -115,7 +115,7 @@ export function getReportProblems(report) {
   if (!report.batchNo?.trim()) problems.push("Batch number is missing.");
   for (const [key, label] of [["analysisDate", "Analysis date"], ["useBefore", "Use before"],
     ["analysedDate", "Analysed date"], ["checkedDate", "Checked date"]]) {
-    if (report[key] && !toIsoDate(report[key])) problems.push(label + ": enter a valid date in DD-MM-YYYY format.");
+    if (report[key] && !toIsoDate(report[key])) problems.push(label + ": enter a valid date in DD/MM/YYYY format.");
   }
   function checkPositive(value, label) {
     const cleaned = areaValue(value);
@@ -180,7 +180,7 @@ export function toReportPayload(form) {
     if (!report[key]) delete report[key];
     else {
       const iso = toIsoDate(report[key]);
-      if (!iso) throw new Error("Enter a valid date in DD-MM-YYYY format.");
+      if (!iso) throw new Error("Enter a valid date in DD/MM/YYYY format.");
       report[key] = iso;
     }
   }

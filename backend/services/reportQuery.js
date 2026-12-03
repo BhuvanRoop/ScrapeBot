@@ -14,7 +14,7 @@ export function readFilters(query = {}) {
   return filters;
 }
 export function dateRange(day) {
-  if (!/^(?:\d{4}-\d{2}-\d{2}|\d{2}-\d{2}-\d{4})$/.test(day)) return null;
+  if (!/^(?:\d{4}-\d{2}-\d{2}|\d{2}[/-]\d{2}[/-]\d{4})$/.test(day)) return null;
   day = toIsoDate(day);
   if (!day) return null;
   const start = new Date(day + "T00:00:00.000Z");
@@ -32,7 +32,7 @@ export function buildReportFilter(query = {}) {
   }
   if (filters.analysisDate) {
     const range = dateRange(filters.analysisDate);
-    if (!range) throw Object.assign(new Error("Use a valid analysis date in DD-MM-YYYY format."), {status:400});
+    if (!range) throw Object.assign(new Error("Use a valid analysis date in DD/MM/YYYY format."), {status:400});
     result.analysisDate = range;
   }
   return result;

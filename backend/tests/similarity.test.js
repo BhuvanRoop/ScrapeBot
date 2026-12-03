@@ -148,7 +148,7 @@ test("reviewed Pack and day-first dates survive saving, reloading and both expor
   Variables.findById=()=>({lean:async()=>source});
   let saved;
   Report.prototype.save=async function(){await this.validate();saved=this.toObject();return this;};
-  const dates={analysisDate:"03-11-2026",useBefore:"04-12-2027",analysedDate:"05-11-2026",checkedDate:"06-11-2026"};
+  const dates={analysisDate:"03/11/2026",useBefore:"04/12/2027",analysedDate:"05/11/2026",checkedDate:"06/11/2026"};
   for(const pack of ["Reviewed HDPE pack",""]){
     const draft=form(source);
     assert.equal(draft.pack,"PVC/ACLAR");
@@ -156,7 +156,7 @@ test("reviewed Pack and day-first dates survive saving, reloading and both expor
     Object.assign(draft,dates,{pack});
     const payload=toReportPayload(draft);
     assert.equal(payload.pack,pack);
-    // The API also accepts DD-MM-YYYY directly, even if the client did not normalize it.
+    // The API also accepts DD/MM/YYYY directly, even if the client did not normalize it.
     Object.assign(payload,dates);
     const res=response();await createReport({body:{report:payload}},res);
     assert.equal(res.code,201,JSON.stringify(res.body));
@@ -178,7 +178,7 @@ test("reviewed Pack and day-first dates survive saving, reloading and both expor
     for(const value of Object.values(dates)) assert.ok(values.includes(value),value);
     assert.ok(!values.some(value=>value.includes("PVC/ACLAR")));
     if(pack) assert.ok(values.some(value=>value.includes(pack)));
-    const invalid=response();await createReport({body:{report:{...payload,analysisDate:"31-02-2026"}}},invalid);
+    const invalid=response();await createReport({body:{report:{...payload,analysisDate:"31/02/2026"}}},invalid);
     assert.equal(invalid.code,422);
     assert.equal(invalid.body.errors[0].path,"analysisDate");
   }

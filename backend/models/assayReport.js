@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
+import {reportAuditFields} from "./reportAudit.js";
 import {assayProblems} from "../../shared/assay.js";
 const schema=new mongoose.Schema({
+ ...reportAuditFields,
  reportType:{type:String,enum:["assay"],required:true},formulaVersion:{type:String,default:"assay-template-v1"},
  sourceVariablesId:{type:mongoose.Schema.Types.ObjectId,required:true},sourceReportKey:{type:String,required:true},
  sourceBatchNo:String,batchNo:{type:String,required:true,trim:true},sampleNumber:Number,

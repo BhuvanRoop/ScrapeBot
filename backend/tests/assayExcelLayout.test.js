@@ -28,16 +28,17 @@ test("assay Excel follows the reference cell layout, merged headings, styles and
   for(const range of ["B2:D6","F4:J4","B8:D8","E8:I8","B16:K16","L16:P16","B17:C17","B24:C24","C32:C33","L32:O32","C44:C45","D44:G44","I42:M42"])
     assert.ok(s.model.merges.includes(range),range);
   for(const [cell,value] of Object.entries({B2:"Organisation\nLocation",F4:"Calculation Excel Sheet-Assay (Multiple Components)",
-    E8:"Product",E10:"024-A-033",K10:"02-11-2026",K11:"Reviewed condition",K12:"Reviewed pack",
-    E11:"Ascorbic acid",G11:"WRS-0",I11:"19-02-2027",D18:1001,J18:1003,M18:1101,
+    E8:"Product",E10:"024-A-033",K10:"02/11/2026",K11:"Reviewed condition",K12:"Reviewed pack",
+    E11:"Ascorbic acid",G11:"WRS-0",I11:"19/02/2027",D18:1001,J18:1003,M18:1101,
     D25:10,D34:5427,L34:200,C46:"024-A-033_test_1",C52:"% Average",C53:"Standard Deviation",C54:"%RSD",
-    I44:"Area 1",J44:1005,J46:1006,D58:"Analyst",N58:"Reviewer",D59:"03-11-2026",N59:"04-11-2026"}))
+    I44:"Area 1",J44:1005,J46:1006,D58:"Analyst",N58:"Reviewer",D59:"03/11/2026",N59:"04/11/2026"}))
     assert.equal(s.getCell(cell).value,value,cell);
   assert.equal(s.getCell("D46").value,Number(r.tests[0].results["Ascorbic acid"]));
   assert.equal(s.getCell("D52").value,Number(r.statistics["Ascorbic acid"].average));
   assert.equal(s.getCell("D34").fill.fgColor.argb,"FFD9D9D9");
   assert.equal(s.getCell("D25").fill.fgColor.argb,"FFD9D9D9");
   assert.equal(s.getCell("P18").numFmt,"0.00");assert.equal(s.getCell("D46").numFmt,"0.0");
+  assert.equal(s.getCell("D18").numFmt,"0");
   assert.equal(s.getCell("B16").font.name,"Arial");assert.equal(s.getCell("B16").font.bold,true);
   assert.equal(s.pageSetup.orientation,"landscape");assert.equal(s.pageSetup.printArea,"A1:R63");
   assert.equal(s.getColumn("C").width,25);assert.equal(s.getImages().length,1);
@@ -51,7 +52,19 @@ test("varying component/test counts extend observations, results and brackets wi
     const areaCells=cells.filter(c=>c.value===1006&&c.note);
     assert.equal(areaCells.length,n);assert.equal(s.pageSetup.fitToHeight,n===2?1:0);
     assert.equal(s.getCell("N"+(s.rowCount-5)).value,"Reviewer");
+    if(n>4){assert.ok(s.getColumn("Q").width>=17);assert.ok(s.getColumn("R").width>=17);}
   }
+});
+test("AREA formatting preserves decimal places without adding a dot to integer readings",async()=>{
+  const r=report();r.tests[0].readings[0].area="1234.4500";
+  const s=(await exported([r])).worksheets[0];
+  assert.equal(s.getCell("L34").value,1234.45);assert.equal(s.getCell("L34").numFmt,"0.0000");
+  assert.equal(s.getCell("M34").numFmt,"0");
+});
+test("reviewed numeric batch and pack labels retain their leading zeros",async()=>{
+  const r=report();r.batchNo="001234";r.pack="0007";
+  const s=(await exported([r])).worksheets[0];
+  assert.equal(s.getCell("E10").value,"001234");assert.equal(s.getCell("K12").value,"0007");
 });
 test("mixed downloads retain separate batch sheets and the existing dissolution layout",async()=>{
   const b=await exported([report(),{batchNo:"Dissolution",standard:{readings:[]},bracketingStandards:[],timePoints:[]}]);

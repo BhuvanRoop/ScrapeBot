@@ -3,8 +3,8 @@ export function toIsoDate(value) {
   const text = value instanceof Date
     ? Number.isFinite(value.getTime()) ? value.toISOString() : ""
     : String(value ?? "").trim();
-  const display = text.match(/^(\d{2})-(\d{2})-(\d{4})$/);
-  const iso = display ? `${display[3]}-${display[2]}-${display[1]}`
+  const display = text.match(/^(\d{2})([/-])(\d{2})\2(\d{4})$/);
+  const iso = display ? `${display[4]}-${display[3]}-${display[1]}`
     : /^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(text) ? text.slice(0, 10) : "";
   if (!iso || iso.startsWith("0000-")) return "";
   const date = new Date(iso + "T00:00:00.000Z");
@@ -13,5 +13,5 @@ export function toIsoDate(value) {
 
 export function dateText(value) {
   const iso = toIsoDate(value);
-  return iso ? iso.split("-").reverse().join("-") : String(value ?? "");
+  return iso ? iso.split("-").reverse().join("/") : String(value ?? "");
 }

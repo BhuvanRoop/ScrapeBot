@@ -40,15 +40,15 @@ test("report dates display day first and retain the same calendar dates when sav
   }
   const form = createReportForm(source);
   for (const key of ["analysisDate", "useBefore", "analysedDate", "checkedDate"]) {
-    assert.equal(form[key], "24-10-2026");
-    form[key] = "29-02-2028";
+    assert.equal(form[key], "24/10/2026");
+    form[key] = "29/02/2028";
     assert.equal(toReportPayload(form)[key], "2028-02-29");
   }
-  assert.equal(dateText(new Date("2026-10-24T00:00:00.000Z")), "24-10-2026");
-  assert.equal(toIsoDate("29-02-2027"), "");
-  form.analysisDate = "31-02-2026";
+  assert.equal(dateText(new Date("2026-10-24T00:00:00.000Z")), "24/10/2026");
+  assert.equal(toIsoDate("29/02/2027"), "");
+  form.analysisDate = "31/02/2026";
   assert.ok(getReportProblems(form).some(problem => problem.startsWith("Analysis date:")));
-  assert.throws(() => toReportPayload(form), /DD-MM-YYYY/);
+  assert.throws(() => toReportPayload(form), /DD\/MM\/YYYY/);
   form.analysisDate = "24-10-";
   assert.equal(dateText(form.analysisDate), "24-10-");
 });

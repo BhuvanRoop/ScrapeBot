@@ -43,8 +43,9 @@ test("filters AND product/batch text with a precise calendar date and escape reg
   assert.equal(filter.batchNo.$options,"i");
   assert.equal(filter.analysisDate.$gte.toISOString(),"2026-10-14T00:00:00.000Z");
   assert.equal(filter.analysisDate.$lt.toISOString(),"2026-10-15T00:00:00.000Z");
+  assert.deepEqual(buildReportFilter({analysisDate:"14/10/2026"}).analysisDate,filter.analysisDate);
   assert.deepEqual(buildReportFilter({analysisDate:"14-10-2026"}).analysisDate,filter.analysisDate);
-  assert.throws(()=>buildReportFilter({analysisDate:"30-02-2026"}),/valid analysis date/);
+  assert.throws(()=>buildReportFilter({analysisDate:"30/02/2026"}),/valid analysis date/);
   assert.throws(()=>buildReportFilter({analysisDate:"2026-02-30"}),/valid analysis date/);
   assert.throws(()=>buildReportFilter({product:{$ne:""}}),/must be a string/);
 });
@@ -63,7 +64,7 @@ test("PDF and Excel contain full calculation sections including minute intervals
   const pdf=await createReportsPdf([record]);
   assert.equal(pdf.subarray(0,4).toString(),"%PDF");
   assert.ok(pdf.includes(Buffer.from("STDEV\\(S1, S2, S3, S4, S5, Bn\\)")));
-  for(const date of ["14-10-2026","05-03-2027","15-10-2026","16-10-2026"]) {
+  for(const date of ["14/10/2026","05/03/2027","15/10/2026","16/10/2026"]) {
     assert.ok(pdf.includes(Buffer.from(date)),date);
   }
   const buffer=await createReportsExcel([record]);
@@ -80,7 +81,7 @@ test("PDF and Excel contain full calculation sections including minute intervals
   assert.ok(values.includes("439618.2"));
   assert.ok(values.includes(BKT_RSD_FORMULA));
   assert.ok(values.includes(BKT_RSD_NOTE));
-  for(const date of ["14-10-2026","05-03-2027","15-10-2026","16-10-2026"]) assert.ok(values.includes(date),date);
+  for(const date of ["14/10/2026","05/03/2027","15/10/2026","16/10/2026"]) assert.ok(values.includes(date),date);
 });
 test("list and both exports apply the exact same active filters",async()=>{
   const queries=[];
@@ -114,7 +115,7 @@ test("suggestions update for typed product/batch text and partial date input",as
   assert.equal(queries[0].product.$regex,"Upa");
   assert.equal(queries[0].batchNo.$regex,"011");
   const dayFirst=response();
-  await getReportSuggestions({query:{analysisDate:"14-10"}},dayFirst);
+  await getReportSuggestions({query:{analysisDate:"14/10"}},dayFirst);
   assert.deepEqual(dayFirst.body.analysisDates,["2026-10-14"]);
   const partialDay=response();
   await getReportSuggestions({query:{analysisDate:"20"}},partialDay);

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import {reportAuditFields} from "./reportAudit.js";
 
 const { Schema } = mongoose;
 
@@ -136,6 +137,7 @@ const standard2Schema = new Schema({
 },{_id:false});
 
 const reportSchema = new Schema({
+  ...reportAuditFields,
   sourceVariablesId: { type: Schema.Types.ObjectId, ref: "Variables", required: false, index: true },
   sampleNumber: { ...positiveInteger },
   batchNo: { type: String, required: true, trim: true },
